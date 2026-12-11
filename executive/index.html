@@ -280,7 +280,7 @@
         </div>
 
         <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-          <a href="./index.html" class="btn btn-soft btn-sm" style="text-decoration:none;">Portal POS</a>
+          <a href="../pos/index.html" class="btn btn-soft btn-sm" style="text-decoration:none;">Portal POS</a>
           <button id="headerCloudSyncBtn" type="button" class="live-sync-pill" onclick="pullFromCloudMaster(true)">
             <span id="cloudStatusDot" class="live-dot"></span>
             <span id="headerCloudSyncLabel">Live Sync</span>
@@ -3374,10 +3374,8 @@
     }
 
     function copyPosAutoSyncLink() {
-      const url = (db.settings.webhookUrl || '').trim();
-      if (!url) return showToast('Isi URL Web App terlebih dahulu!', true);
-      const posUrl = window.location.origin + window.location.pathname.replace('executive.html', 'index.html') + '?sync=' + encodeURIComponent(url);
-      navigator.clipboard.writeText(posUrl);
+      const baseRoot = window.location.href.split('?')[0].replace(/\/executive\/(index\.html)?$/i, '');
+      const posAutoSyncUrl = `${baseRoot}/pos/index.html?cloud=${encodeURIComponent(cloudUrl)}`;
       showToast('Link Auto-Sync POS System disalin!');
     }
 
@@ -3468,7 +3466,7 @@
 
     // ==================== INITIALIZE ====================
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});
     }
 
     loadDB();
