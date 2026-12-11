@@ -1249,7 +1249,10 @@
                 <strong style="font-size:15px;display:block;overflow:hidden;text-overflow:ellipsis;">${activeOpenOrderId ? 'Edit Order Aktif #' + esc(activeOpenOrderId) : 'Pesanan Baru'}</strong>
                 <div style="font-size:11px;color:var(--text-muted);">Kasir: ${esc(currentUser.name)}</div>
               </div>
-              <button class="btn btn-danger btn-sm" onclick="resetCurrentCart()">Reset</button>
+              <div style="display:flex;gap:6px;flex-shrink:0;">
+                ${activeOpenOrderId ? `<button class="btn btn-danger btn-sm" onclick="cancelOpenOrder('${esc(activeOpenOrderId)}')">Batalkan Order</button>` : ''}
+                <button class="btn btn-danger btn-sm" onclick="resetCurrentCart()">Reset</button>
+              </div>
             </div>
 
             <div class="cart-form-row-2">
@@ -1416,6 +1419,26 @@
       renderWorkspace();
     }
 
+    function cancelOpenOrder(orderId) {
+      const o = db.openOrders.find(x => x.id === orderId);
+      if (!o) return showToast('Order aktif tidak ditemukan!', true);
+      openVoidAuthorizationModal(
+        o.id,
+        `Batal Seluruh Order (${o.tableOrCustomer || o.id})`,
+        () => {
+          recentlyClosedOpenOrderIds[o.id] = Date.now();
+          db.openOrders = db.openOrders.filter(x => x.id !== o.id);
+          if (activeOpenOrderId === o.id) {
+            clearCartFieldsOnly();
+          }
+          saveDB();
+          syncOpenOrdersSnapshot();
+          renderWorkspace();
+          showToast(`Order ${o.tableOrCustomer || o.id} berhasil dibatalkan!`);
+        }
+      );
+    }
+
     function clearCartFieldsOnly() {
       posCart = [];
       posOrderType = 'Dine-In';
@@ -1503,7 +1526,10 @@
                 <div style="font-size:11px;color:var(--text-muted);">${esc(o.id)} • ${esc(o.time)} • Kasir: ${esc(o.cashier)}</div>
                 <div style="font-size:12px;font-weight:800;margin-top:3px;">${o.items.length} item — ${formatRp(o.total)}</div>
               </div>
-              <button class="btn btn-dark btn-sm" onclick="loadOpenOrderToCart('${esc(o.id)}')">Buka / Bayar</button>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button class="btn btn-danger btn-sm" onclick="cancelOpenOrder('${esc(o.id)}')">Batalkan Order</button>
+                <button class="btn btn-dark btn-sm" onclick="loadOpenOrderToCart('${esc(o.id)}')">Buka / Bayar</button>
+              </div>
             </div>
           `).join('')}
       `);
