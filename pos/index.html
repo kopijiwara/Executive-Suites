@@ -314,7 +314,6 @@
     .toast-banner.err { background: #BE185D; }
 
     /* ==================== RESPONSIVE BREAKPOINTS (TABLET & HANDPHONE) ==================== */
-    /* Tablet Landscape & Small Desktop (<= 1024px) */
     @media (max-width: 1024px) {
       .pos-grid {
         grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
@@ -325,7 +324,6 @@
       }
     }
 
-    /* Tablet Portrait & Mobile (<= 900px) */
     @media (max-width: 900px) {
       .pos-grid {
         grid-template-columns: minmax(0, 1fr);
@@ -339,7 +337,6 @@
       }
     }
 
-    /* Handphone (<= 640px) */
     @media (max-width: 640px) {
       .topbar {
         padding: 9px 10px 7px;
@@ -408,7 +405,6 @@
       }
     }
 
-    /* Handphone Layar Sempit (<= 400px) */
     @media (max-width: 400px) {
       .bento-grid-4 {
         grid-template-columns: minmax(0, 1fr);
@@ -427,7 +423,7 @@
   <!-- ==================== LOGIN SCREEN (6-DIGIT PIN) ==================== -->
   <div id="loginScreen" class="login-shell">
     <div class="login-card">
-      <img id="loginLogoImg" src="./icon-192.png" alt="Kopi Jiwara" style="width:64px;height:64px;border-radius:18px;object-fit:cover;border:2px solid var(--green-deep);background:#0B2E23;" />
+      <img id="loginLogoImg" src="../assets/icon-192.png" alt="Kopi Jiwara" style="width:64px;height:64px;border-radius:18px;object-fit:cover;border:2px solid var(--green-deep);background:#0B2E23;" />
       <div style="margin-top:8px;font-size:11px;font-weight:800;letter-spacing:1px;color:var(--yellow-dark);text-transform:uppercase;">POS &amp; Store Operations</div>
       <h2 id="loginOutletTitle" style="margin:2px 0 4px;font-size:21px;font-weight:900;">KOPI JIWARA</h2>
       <p style="margin:0 0 14px;font-size:12px;color:var(--text-muted);">Pilih Pegawai Bertugas &amp; Masukkan PIN 6-Digit</p>
@@ -470,7 +466,7 @@
     <header class="topbar">
       <div class="topbar-row">
         <div class="topbar-brand">
-          <img id="headerLogoImg" src="./icon-192.png" alt="Logo" style="width:38px;height:38px;border-radius:11px;object-fit:cover;border:1.5px solid var(--yellow);flex-shrink:0;" />
+          <img id="headerLogoImg" src="../assets/icon-192.png" alt="Logo" style="width:38px;height:38px;border-radius:11px;object-fit:cover;border:1.5px solid var(--yellow);flex-shrink:0;" />
           <div style="min-width:0;">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               <strong id="headerOutletName" style="font-size:15px;letter-spacing:0.3px;">KOPI JIWARA</strong>
@@ -510,7 +506,8 @@
   <script>
     // ==================== KONSTANTA & STATE GLOBAL POS v4.2 ====================
     const STORAGE_KEY = 'kopi_jiwara_pos_v4_db';
-    const DEFAULT_JIWARA_LOGO_URL = './icon-192.png';
+    const POS_SESSION_KEY = 'jiwara_pos_active_session';
+    const DEFAULT_JIWARA_LOGO_URL = '../assets/icon-192.png';
 
     let db = {
       settings: {
@@ -593,6 +590,56 @@
     let savedPrinterId = localStorage.getItem('jiwara_bt_printer_id') || '';
     let savedPrinterName = localStorage.getItem('jiwara_bt_printer_name') || '';
 
+    // ==================== PERSISTENSI SESI LOGIN & TAB AKTIF (ANTI-LOGOUT SAAT REFRESH) ====================
+    function savePosSession(user, tabId) {
+      if (!user) return;
+      try {
+        sessionStorage.setItem(POS_SESSION_KEY, JSON.stringify({
+          userId: user.id,
+          userName: user.name,
+          tab: tabId || activeTab || 'pos'
+        }));
+      } catch (e) {}
+    }
+
+    function clearPosSession() {
+      try {
+        sessionStorage.removeItem(POS_SESSION_KEY);
+      } catch (e) {}
+    }
+
+    function restorePosSession() {
+      try {
+        const raw = sessionStorage.getItem(POS_SESSION_KEY);
+        if (!raw) return false;
+        const saved = JSON.parse(raw);
+        if (!saved || (!saved.userId && !saved.userName)) return false;
+
+        const target = db.staff.find(s => (s.id === saved.userId || s.name === saved.userName) && s.active !== false);
+        if (!target) {
+          clearPosSession();
+          return false;
+        }
+
+        currentUser = { id: target.id, name: target.name, role: target.role };
+        activeTab = saved.tab || 'pos';
+        salesPeriod = 'TODAY';
+        salesCustomStart = todayISO();
+        salesCustomEnd = todayISO();
+        salesPage = 1;
+
+        document.getElementById('loginScreen').classList.add('hidden');
+        document.getElementById('appShell').classList.remove('hidden');
+        updateTopBarHeader();
+        renderNavBar();
+        renderWorkspace();
+        autoReconnectSavedPrinter(true);
+        return true;
+      } catch (e) {
+        return false;
+      }
+    }
+
     // ==================== UTILITAS ====================
     function esc(s) {
       return String(s == null ? '' : s)
@@ -660,7 +707,7 @@
           };
         }
         const urlParams = new URLSearchParams(window.location.search);
-        const syncParam = urlParams.get('sync');
+        const syncParam = urlParams.get('sync') || urlParams.get('cloud');
         if (syncParam && syncParam.startsWith('http')) {
           db.settings.webhookUrl = syncParam.trim();
           saveDB();
@@ -806,6 +853,7 @@
       document.getElementById('loginScreen').classList.add('hidden');
       document.getElementById('appShell').classList.remove('hidden');
       activeTab = 'pos';
+      savePosSession(currentUser, activeTab);
       updateTopBarHeader();
       renderNavBar();
       renderWorkspace();
@@ -813,6 +861,7 @@
       showToast(`Selamat bertugas, ${currentUser.name}!`);
     }
     function handleLogoutAction() {
+      clearPosSession();
       currentUser = null;
       loginPinBuffer = '';
       posCart = [];
@@ -840,11 +889,20 @@
       updatePrinterIndicator();
       updateCloudIndicator();
     }
+    function switchPosTab(tabId) {
+      activeTab = tabId;
+      savePosSession(currentUser, activeTab);
+      renderNavBar();
+      renderWorkspace();
+    }
     function renderNavBar() {
       const tabs = getAllowedNavTabs();
-      if (!tabs.some(t => t.id === activeTab)) activeTab = 'pos';
+      if (!tabs.some(t => t.id === activeTab)) {
+        activeTab = 'pos';
+        savePosSession(currentUser, activeTab);
+      }
       document.getElementById('mainNavBar').innerHTML = tabs.map(t =>
-        `<button class="nav-tab ${activeTab === t.id ? 'active' : ''}" onclick="activeTab='${t.id}';renderNavBar();renderWorkspace();">${t.label}</button>`
+        `<button class="nav-tab ${activeTab === t.id ? 'active' : ''}" onclick="switchPosTab('${t.id}')">${t.label}</button>`
       ).join('');
     }
     function renderWorkspace() {
@@ -2575,6 +2633,7 @@
       saveDB();
       syncMasterEvent('SHIFT_CLOSED', closingRecord);
       activeTab = 'pos';
+      savePosSession(currentUser, activeTab);
       renderNavBar();
       renderWorkspace();
       showToast('Shift berhasil ditutup! Silakan buka shift baru untuk kasir berikutnya.');
@@ -2952,8 +3011,18 @@
           }
 
           saveDB();
-          if (!currentUser) renderLoginStaffDropdown();
-          else renderWorkspace();
+          if (!currentUser) {
+            renderLoginStaffDropdown();
+          } else {
+            const freshStaff = db.staff.find(s => (s.id === currentUser.id || s.name === currentUser.name) && s.active !== false);
+            if (!freshStaff) {
+              handleLogoutAction();
+            } else {
+              currentUser = { id: freshStaff.id, name: freshStaff.name, role: freshStaff.role };
+              renderNavBar();
+              renderWorkspace();
+            }
+          }
           if (manual) showToast('Data berhasil disinkronkan dari Cloud!');
         }
       } catch (e) {
@@ -2976,6 +3045,7 @@
 
     loadDB();
     renderLoginStaffDropdown();
+    restorePosSession();
     updateCloudIndicator();
     if (db.settings.webhookUrl && navigator.onLine) {
       pullFromCloudMaster(false);
