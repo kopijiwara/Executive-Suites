@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kopi-jiwara-ecosystem-v25';
+const CACHE_NAME = 'kopi-jiwara-ecosystem-v27';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -9,9 +9,12 @@ const PRECACHE_ASSETS = [
   './pos/index.html',
   './pos/manifest.json',
   './executive/index.html',
-  './executive/manifest-executive.json'
+  './executive/manifest-executive.json',
+  './executive/manifest-finance.json',
+  './executive/manifest-ops.json',
+  './executive/manifest-marketing.json',
+  './executive/manifest-hr.json'
 ];
-
 self.addEventListener('install', function (event) {
   event.waitUntil(
     caches.open(CACHE_NAME).then(function (cache) {
