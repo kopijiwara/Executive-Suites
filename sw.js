@@ -1,14 +1,15 @@
-const CACHE_NAME = 'kopi-jiwara-ecosystem-v24';
+const CACHE_NAME = 'kopi-jiwara-ecosystem-v25';
 const PRECACHE_ASSETS = [
   './',
   './index.html',
-  './executive.html',
-  './manifest.json',
-  './manifest-executive.json',
-  './icon-192.png',
-  './icon-512.png',
-  './icon-exec-192.png',
-  './icon-exec-512.png'
+  './assets/icon-192.png',
+  './assets/icon-512.png',
+  './assets/icon-exec-192.png',
+  './assets/icon-exec-512.png',
+  './pos/index.html',
+  './pos/manifest.json',
+  './executive/index.html',
+  './executive/manifest-executive.json'
 ];
 
 self.addEventListener('install', function (event) {
@@ -28,41 +29,35 @@ self.addEventListener('activate', function (event) {
   event.waitUntil(
     caches.keys().then(function (keys) {
       return Promise.all(
-        keys
-          .filter(function (key) { return key !== CACHE_NAME; })
-          .map(function (key) { return caches.delete(key); })
+        keys.filter(function (k) { return k !== CACHE_NAME; }).map(function (k) { return caches.delete(k); })
       );
-    }).then(function () {
-      return self.clients.claim();
     })
   );
+  self.clients.claim();
 });
 
 self.addEventListener('fetch', function (event) {
-  if (event.request.method !== 'GET') return;
-  const reqUrl = event.request.url;
-  // Jangan pernah cache API Google Apps Script
-  if (reqUrl.indexOf('script.google.com') !== -1 || reqUrl.indexOf('script.googleusercontent.com') !== -1) {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+
+  // Jangan cache API Google Apps Script agar data transaksi selalu real-time
+  if (req.url.includes('script.google.com') || req.url.includes('script.googleusercontent.com')) {
     return;
   }
 
   event.respondWith(
-    caches.match(event.request, { ignoreSearch: true }).then(function (cachedResponse) {
-      const fetchPromise = fetch(event.request)
-        .then(function (networkResponse) {
-          if (networkResponse && networkResponse.status === 200) {
-            const copy = networkResponse.clone();
-            caches.open(CACHE_NAME).then(function (cache) {
-              cache.put(event.request, copy);
-            });
-          }
-          return networkResponse;
-        })
-        .catch(function () {
-          return cachedResponse;
+    fetch(req)
+      .then(function (networkRes) {
+        if (networkRes && networkRes.status === 200 && networkRes.type === 'basic') {
+          const copy = networkRes.clone();
+          caches.open(CACHE_NAME).then(function (cache) { cache.put(req, copy); });
+        }
+        return networkRes;
+      })
+      .catch(function () {
+        return caches.match(req).then(function (cached) {
+          return cached || caches.match('./index.html');
         });
-
-      return cachedResponse || fetchPromise;
-    })
+      })
   );
 });
