@@ -32,8 +32,12 @@
     }
 
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
-    body {
+    html, body {
       margin: 0;
+      padding: 0;
+      width: 100%;
+      max-width: 100%;
+      overflow-x: hidden;
       font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
       background: var(--bg-page);
       color: var(--text-main);
@@ -67,7 +71,8 @@
       color: var(--text-muted); margin-bottom: 5px;
     }
     .styled-input, .styled-select {
-      width: 100%; padding: 10px 12px; border-radius: 12px;
+      width: 100%; min-width: 0; max-width: 100%;
+      padding: 10px 12px; border-radius: 12px;
       border: 1.5px solid var(--border-glass); background: #fff;
       font-family: inherit; font-size: 13px; font-weight: 700;
       color: var(--text-main); outline: none;
@@ -111,10 +116,17 @@
       position: sticky; top: 0; z-index: 40;
       background: var(--green-deep); color: #fff;
       padding: 10px 14px 8px; box-shadow: 0 6px 20px rgba(11, 46, 35, 0.18);
+      width: 100%;
     }
     .topbar-row {
       display: flex; align-items: center; justify-content: space-between; gap: 8px;
-      max-width: 1440px; margin: 0 auto;
+      max-width: 1440px; margin: 0 auto; flex-wrap: wrap;
+    }
+    .topbar-brand {
+      display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto;
+    }
+    .topbar-actions {
+      display: flex; align-items: center; gap: 6px; flex-wrap: wrap; flex-shrink: 0;
     }
     .live-sync-pill {
       display: inline-flex; align-items: center; gap: 6px;
@@ -123,77 +135,108 @@
       border-radius: 999px; padding: 6px 11px;
       font-size: 11px; font-weight: 800; cursor: pointer;
     }
-    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #22C55E; }
+    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #22C55E; flex-shrink: 0; }
     .live-dot.offline { background: #F43F5E; }
     .live-dot.syncing { background: var(--yellow); animation: pulse 1s infinite; }
     @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.35; } }
 
     .nav-bar {
-      display: flex; gap: 6px; overflow-x: auto;
+      display: flex; gap: 6px; overflow-x: auto; width: 100%;
       max-width: 1440px; margin: 10px auto 0; padding-bottom: 2px;
     }
     .nav-tab {
       border: none; border-radius: 12px; padding: 8px 14px;
       background: rgba(255,255,255,0.1); color: rgba(255,255,255,0.85);
       font-family: inherit; font-size: 12.5px; font-weight: 800;
-      cursor: pointer; white-space: nowrap;
+      cursor: pointer; white-space: nowrap; flex-shrink: 0;
     }
     .nav-tab.active { background: var(--yellow); color: var(--green-deep); }
 
     /* WORKSPACE & BENTO */
-    .workspace-container { max-width: 1440px; margin: 0 auto; padding: 14px; }
+    .workspace-container { width: 100%; max-width: 1440px; margin: 0 auto; padding: 14px; }
     .bento-card {
       background: var(--card-glass); border: 1px solid var(--border-glass);
       border-radius: var(--radius-xl); padding: 16px; box-shadow: var(--shadow-soft);
+      min-width: 0; max-width: 100%;
     }
     .bento-grid-4 {
-      display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px;
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); gap: 12px;
     }
     .kpi-tile {
       background: #fff; border: 1px solid var(--border-glass);
-      border-radius: 18px; padding: 14px 16px;
+      border-radius: 18px; padding: 14px 16px; min-width: 0;
     }
     .kpi-tile.dark { background: var(--green-deep); color: #fff; }
     .kpi-tile.yellow { background: #FEF9C3; border-color: #FDE047; }
     .kpi-tile.pink { background: var(--pink-soft); border-color: #FBCFE8; }
     .kpi-label { font-size: 11px; font-weight: 800; opacity: 0.8; text-transform: uppercase; }
-    .kpi-value { font-size: 21px; font-weight: 900; margin: 4px 0; }
+    .kpi-value { font-size: 21px; font-weight: 900; margin: 4px 0; word-break: break-word; }
     .kpi-sub { font-size: 11px; font-weight: 600; opacity: 0.78; }
 
     /* POS SPLIT LAYOUT */
     .pos-grid {
-      display: grid; grid-template-columns: 1.45fr 1fr; gap: 14px; align-items: start;
+      display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 14px; align-items: start;
+      width: 100%;
     }
-    @media (max-width: 960px) { .pos-grid { grid-template-columns: 1fr; } }
+    .pos-grid > * { min-width: 0; max-width: 100%; }
 
-    .cat-pills { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 12px; padding-bottom: 2px; }
+    .pos-search-bar {
+      display: flex; justify-content: space-between; align-items: center;
+      gap: 8px; flex-wrap: wrap; margin-bottom: 10px;
+    }
+    .pos-search-input {
+      flex: 1 1 180px; max-width: 280px;
+    }
+
+    .cat-pills {
+      display: flex; gap: 6px; overflow-x: auto; width: 100%; max-width: 100%;
+      margin-bottom: 12px; padding-bottom: 2px;
+    }
     .cat-pill {
       border: 1.5px solid var(--border-glass); background: #fff; color: var(--text-main);
       border-radius: 999px; padding: 7px 13px; font-size: 12px; font-weight: 800;
-      cursor: pointer; white-space: nowrap;
+      cursor: pointer; white-space: nowrap; flex-shrink: 0;
     }
     .cat-pill.active { background: var(--green-deep); color: var(--yellow); border-color: var(--green-deep); }
 
     .menu-grid {
       display: grid; grid-template-columns: repeat(auto-fill, minmax(145px, 1fr)); gap: 10px;
       max-height: calc(100vh - 245px); overflow-y: auto; padding-right: 2px;
+      width: 100%;
     }
     .menu-card {
       background: #fff; border: 1.5px solid var(--border-glass); border-radius: 16px;
       padding: 11px; cursor: pointer; display: flex; flex-direction: column;
-      justify-content: space-between; min-height: 102px; transition: all 0.12s ease;
+      justify-content: space-between; min-height: 102px; min-width: 0;
+      transition: all 0.12s ease;
     }
     .menu-card:active { transform: scale(0.97); border-color: var(--green-deep); background: var(--green-soft); }
     .menu-brand-tag {
       display: inline-block; font-size: 9.5px; font-weight: 800;
       padding: 2px 7px; border-radius: 999px; background: var(--green-soft); color: var(--green-deep);
+      max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
 
     /* CART PANEL */
     .cart-panel {
       background: #fff; border: 1.5px solid var(--border-glass);
       border-radius: 22px; padding: 14px; position: sticky; top: 108px;
-      box-shadow: var(--shadow-soft);
+      box-shadow: var(--shadow-soft); min-width: 0; max-width: 100%;
+    }
+    .cart-form-row-2 {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-bottom: 7px;
+    }
+    .cart-form-row-promo {
+      display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr); gap: 7px;
+    }
+    .cart-btn-row-2 {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; margin-bottom: 7px;
+    }
+    .cart-btn-row-pay {
+      display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 7px;
+    }
+    .cart-panel .btn {
+      white-space: normal; text-align: center; line-height: 1.25;
     }
     .cart-items-box {
       max-height: 270px; overflow-y: auto; margin: 10px 0;
@@ -205,7 +248,7 @@
       padding: 7px 4px; border-bottom: 1px solid #F1F5F3;
     }
     .qty-ctrl {
-      display: inline-flex; align-items: center; gap: 6px;
+      display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0;
       background: var(--green-soft); border-radius: 10px; padding: 3px 6px;
     }
     .qty-btn {
@@ -214,13 +257,17 @@
     }
 
     /* TABLES & PAGINATION */
-    .subtab-bar { display: flex; gap: 6px; overflow-x: auto; margin-bottom: 12px; }
+    .subtab-bar { display: flex; gap: 6px; overflow-x: auto; width: 100%; margin-bottom: 12px; }
     .subtab-btn {
       border: 1.5px solid var(--border-glass); background: #fff; color: var(--text-main);
       border-radius: 12px; padding: 8px 13px; font-size: 12px; font-weight: 800; cursor: pointer;
+      white-space: nowrap; flex-shrink: 0;
     }
     .subtab-btn.active { background: var(--green-deep); color: #fff; border-color: var(--green-deep); }
-    .table-box { overflow-x: auto; border-radius: 14px; border: 1px solid var(--border-glass); background: #fff; }
+    .table-box {
+      width: 100%; max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch;
+      border-radius: 14px; border: 1px solid var(--border-glass); background: #fff;
+    }
     .compact-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
     .compact-table th {
       background: #F4F7F5; text-align: left; padding: 10px 11px;
@@ -239,6 +286,12 @@
       display: flex; justify-content: space-between; align-items: center;
       flex-wrap: wrap; gap: 8px; margin-top: 10px; font-size: 12px; font-weight: 700;
     }
+    .toolbar-controls {
+      display: flex; gap: 7px; flex-wrap: wrap; align-items: center; max-width: 100%;
+    }
+    .settings-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 310px), 1fr)); gap: 14px;
+    }
 
     /* MODALS & TOAST */
     .modal-backdrop {
@@ -256,8 +309,117 @@
       background: var(--green-deep); color: #fff; padding: 11px 18px;
       border-radius: 999px; font-size: 13px; font-weight: 800;
       z-index: 120; box-shadow: 0 12px 30px rgba(0,0,0,0.25);
+      max-width: calc(100vw - 24px); text-align: center;
     }
     .toast-banner.err { background: #BE185D; }
+
+    /* ==================== RESPONSIVE BREAKPOINTS (TABLET & HANDPHONE) ==================== */
+    /* Tablet Landscape & Small Desktop (<= 1024px) */
+    @media (max-width: 1024px) {
+      .pos-grid {
+        grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+        gap: 12px;
+      }
+      .menu-grid {
+        grid-template-columns: repeat(auto-fill, minmax(135px, 1fr));
+      }
+    }
+
+    /* Tablet Portrait & Mobile (<= 900px) */
+    @media (max-width: 900px) {
+      .pos-grid {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .cart-panel {
+        position: static;
+        top: auto;
+      }
+      .menu-grid {
+        max-height: 56vh;
+      }
+    }
+
+    /* Handphone (<= 640px) */
+    @media (max-width: 640px) {
+      .topbar {
+        padding: 9px 10px 7px;
+      }
+      .topbar-brand {
+        flex: 1 1 100%;
+      }
+      .topbar-actions {
+        width: 100%;
+        justify-content: flex-end;
+      }
+      .live-sync-pill {
+        padding: 5px 9px;
+        font-size: 10.5px;
+      }
+      .workspace-container {
+        padding: 10px;
+      }
+      .bento-card {
+        padding: 12px;
+        border-radius: 18px;
+      }
+      .bento-grid-4 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+      }
+      .kpi-tile {
+        padding: 11px 12px;
+        border-radius: 14px;
+      }
+      .kpi-value {
+        font-size: 16.5px;
+      }
+      .pos-search-input {
+        max-width: 100%;
+        flex: 1 1 140px;
+      }
+      .menu-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 8px;
+        max-height: 52vh;
+      }
+      .menu-card {
+        padding: 10px;
+        min-height: 94px;
+        border-radius: 14px;
+      }
+      .cart-panel {
+        padding: 12px;
+        border-radius: 18px;
+      }
+      .toolbar-controls > * {
+        flex: 1 1 auto;
+      }
+      .modal-box {
+        padding: 16px;
+        border-radius: 20px;
+      }
+      .login-card {
+        padding: 20px 16px;
+        border-radius: 22px;
+      }
+      .numpad-btn {
+        padding: 12px 0;
+        font-size: 17px;
+      }
+    }
+
+    /* Handphone Layar Sempit (<= 400px) */
+    @media (max-width: 400px) {
+      .bento-grid-4 {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .cart-form-row-2,
+      .cart-form-row-promo,
+      .cart-btn-row-2,
+      .cart-btn-row-pay {
+        grid-template-columns: minmax(0, 1fr);
+      }
+    }
   </style>
 </head>
 <body>
@@ -296,7 +458,7 @@
         <button type="button" class="numpad-btn" style="font-size:13px;background:var(--yellow);" onclick="submitLoginPin()">Masuk</button>
       </div>
 
-      <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--text-muted);">
+      <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--text-muted);gap:8px;flex-wrap:wrap;">
         <span id="loginSyncStatusText">Cloud: Siap</span>
         <button type="button" class="btn btn-soft btn-sm" onclick="pullFromCloudMaster(true)">Sync Pegawai</button>
       </div>
@@ -307,7 +469,7 @@
   <div id="appShell" class="hidden">
     <header class="topbar">
       <div class="topbar-row">
-        <div style="display:flex;align-items:center;gap:10px;min-width:0;">
+        <div class="topbar-brand">
           <img id="headerLogoImg" src="./icon-192.png" alt="Logo" style="width:38px;height:38px;border-radius:11px;object-fit:cover;border:1.5px solid var(--yellow);flex-shrink:0;" />
           <div style="min-width:0;">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
@@ -318,7 +480,7 @@
           </div>
         </div>
 
-        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;flex-shrink:0;">
+        <div class="topbar-actions">
           <button id="headerPrinterPill" type="button" class="live-sync-pill" onclick="handleHeaderPrinterClick()" title="Status Printer Thermal">
             <span id="printerStatusDot" class="live-dot offline"></span>
             <span id="printerStatusLabel">Printer Off</span>
@@ -779,8 +941,8 @@
         <div class="pos-grid">
           <!-- KOLOM KIRI: KATALOG MENU -->
           <div class="bento-card">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
-              <input type="text" class="styled-input" style="max-width:260px;" placeholder="Cari menu / SKU..." value="${esc(posSearch)}" oninput="posSearch=this.value;renderWorkspace();" />
+            <div class="pos-search-bar">
+              <input type="text" class="styled-input pos-search-input" placeholder="Cari menu / SKU..." value="${esc(posSearch)}" oninput="posSearch=this.value;renderWorkspace();" />
               <button class="btn btn-yellow" onclick="openActiveOrdersModal()">
                 Order Aktif (${db.openOrders.length})
               </button>
@@ -797,11 +959,11 @@
                   <div class="menu-card" onclick="addProductToCart('${esc(p.id)}')">
                     <div>
                       <span class="menu-brand-tag">${esc(p.brand || 'Kopi Jiwara')}</span>
-                      <div style="font-size:13px;font-weight:800;margin-top:5px;line-height:1.25;">${esc(p.name)}</div>
+                      <div style="font-size:13px;font-weight:800;margin-top:5px;line-height:1.25;word-break:break-word;">${esc(p.name)}</div>
                     </div>
-                    <div style="display:flex;justify-content:space-between;align-items:center;margin-top:8px;">
-                      <strong style="font-size:13.5px;color:var(--green-deep);">${formatRp(p.price)}</strong>
-                      <span style="font-size:10px;color:var(--text-muted);">Stok: ${p.stock}</span>
+                    <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;margin-top:8px;">
+                      <strong style="font-size:13px;color:var(--green-deep);">${formatRp(p.price)}</strong>
+                      <span style="font-size:10px;color:var(--text-muted);white-space:nowrap;">Stok: ${p.stock}</span>
                     </div>
                   </div>
                 `).join('')}
@@ -810,33 +972,33 @@
 
           <!-- KOLOM KANAN: TABEL PESANAN BARU -->
           <div class="cart-panel">
-            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
-              <div>
-                <strong style="font-size:15px;">${activeOpenOrderId ? 'Edit Order Aktif #' + esc(activeOpenOrderId) : 'Pesanan Baru'}</strong>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+              <div style="min-width:0;">
+                <strong style="font-size:15px;display:block;overflow:hidden;text-overflow:ellipsis;">${activeOpenOrderId ? 'Edit Order Aktif #' + esc(activeOpenOrderId) : 'Pesanan Baru'}</strong>
                 <div style="font-size:11px;color:var(--text-muted);">Kasir: ${esc(currentUser.name)}</div>
               </div>
               <button class="btn btn-danger btn-sm" onclick="resetCurrentCart()">Reset</button>
             </div>
 
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:7px;">
-              <div>
+            <div class="cart-form-row-2">
+              <div style="min-width:0;">
                 <label class="field-label">Tipe Order</label>
                 <select class="styled-select" onchange="posOrderType=this.value">
                   ${['Dine-In', 'Take Away', 'GoFood', 'GrabFood', 'ShopeeFood'].map(t => `<option value="${t}" ${posOrderType === t ? 'selected' : ''}>${t}</option>`).join('')}
                 </select>
               </div>
-              <div>
+              <div style="min-width:0;">
                 <label class="field-label">Meja / Nama Pelanggan</label>
                 <input type="text" class="styled-input" placeholder="Meja 1 / Nama" value="${esc(posTableCustomer)}" oninput="posTableCustomer=this.value" />
               </div>
             </div>
 
-            <div style="display:grid;grid-template-columns:1fr 1.25fr;gap:7px;">
-              <div>
+            <div class="cart-form-row-promo">
+              <div style="min-width:0;">
                 <label class="field-label">No. WA Pelanggan</label>
                 <input type="tel" class="styled-input" placeholder="08..." value="${esc(posCustomerPhone)}" oninput="posCustomerPhone=this.value" />
               </div>
-              <div>
+              <div style="min-width:0;">
                 <label class="field-label">Kode Promo Aktif</label>
                 ${renderPosPromoSelectHtml()}
               </div>
@@ -876,11 +1038,11 @@
               </div>
             </div>
 
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:7px;margin-bottom:7px;">
+            <div class="cart-btn-row-2">
               <button class="btn btn-soft" onclick="saveCurrentToOpenOrders()">Simpan Order</button>
               <button class="btn btn-soft" onclick="printProformaBill()">Cetak Bill Sementara</button>
             </div>
-            <div style="display:grid;grid-template-columns:1fr 1.4fr;gap:7px;">
+            <div class="cart-btn-row-pay">
               <button class="btn btn-pink" onclick="openSplitBillModal()">Split Bill</button>
               <button class="btn btn-yellow" style="font-size:14px;" onclick="openPaymentModal()">Bayar Sekarang</button>
             </div>
@@ -1046,15 +1208,15 @@
 
     function openActiveOrdersModal() {
       openModal(`
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;">
           <h3 style="margin:0;font-size:17px;">Daftar Order Aktif (${db.openOrders.length})</h3>
           <button class="btn btn-soft btn-sm" onclick="closeModal()">Tutup</button>
         </div>
         ${db.openOrders.length === 0
           ? `<p style="text-align:center;color:var(--text-muted);padding:20px 0;">Tidak ada order aktif saat ini.</p>`
           : db.openOrders.map(o => `
-            <div style="border:1.5px solid var(--border-glass);border-radius:16px;padding:12px;margin-bottom:9px;display:flex;justify-content:space-between;align-items:center;gap:10px;">
-              <div>
+            <div style="border:1.5px solid var(--border-glass);border-radius:16px;padding:12px;margin-bottom:9px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+              <div style="min-width:0;flex:1;">
                 <div style="font-weight:900;font-size:14px;">${esc(o.tableOrCustomer)} <span class="badge-pill badge-yellow">${esc(o.orderType)}</span></div>
                 <div style="font-size:11px;color:var(--text-muted);">${esc(o.id)} • ${esc(o.time)} • Kasir: ${esc(o.cashier)}</div>
                 <div style="font-size:12px;font-weight:800;margin-top:3px;">${o.items.length} item — ${formatRp(o.total)}</div>
@@ -1086,23 +1248,23 @@
     function openSplitBillModal() {
       if (posCart.length === 0) return showToast('Keranjang masih kosong!', true);
       openModal(`
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
           <h3 style="margin:0;font-size:17px;">Split Bill (Pisah Pembayaran)</h3>
           <button class="btn btn-soft btn-sm" onclick="closeModal()">Batal</button>
         </div>
         <p style="font-size:12px;color:var(--text-muted);margin-top:0;">Pilih jumlah item yang akan dibayar sekarang. Item yang dibayar akan otomatis berkurang dari tagihan utama.</p>
         <div style="max-height:260px;overflow-y:auto;margin-bottom:12px;">
           ${posCart.map((it, idx) => `
-            <div style="display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #F1F5F3;">
-              <div>
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid #F1F5F3;">
+              <div style="min-width:0;flex:1;">
                 <div style="font-size:13px;font-weight:800;">${esc(it.name)}</div>
                 <div style="font-size:11px;color:var(--text-muted);">${formatRp(it.price)} (Tersedia: ${it.qty})</div>
               </div>
-              <input id="splitQty_${idx}" type="number" class="styled-input" style="width:76px;text-align:center;" min="0" max="${it.qty}" value="0" onchange="recalcSplitTotal()" />
+              <input id="splitQty_${idx}" type="number" class="styled-input" style="width:76px;text-align:center;flex-shrink:0;" min="0" max="${it.qty}" value="0" onchange="recalcSplitTotal()" />
             </div>
           `).join('')}
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;">
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:12px;">
           <div>
             <label class="field-label">Metode Bayar Split</label>
             <select id="splitPayMethod" class="styled-select">
@@ -1117,7 +1279,7 @@
             <div id="splitTotalDisplay" style="font-size:17px;font-weight:900;padding:8px 0;">Rp 0</div>
           </div>
         </div>
-        <button class="btn btn-yellow" style="width:100%;padding:12px;" onclick="processSplitBillPayment()">Bayar Split Bill &amp; Kurangi Tagihan</button>
+        <button class="btn btn-yellow" style="width:100%;padding:12px;white-space:normal;" onclick="processSplitBillPayment()">Bayar Split Bill &amp; Kurangi Tagihan</button>
       `);
     }
 
@@ -1179,7 +1341,7 @@
       if (posCart.length === 0) return showToast('Keranjang masih kosong!', true);
       const { grandTotal } = calculateCartFinancials();
       openModal(`
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
           <h3 style="margin:0;font-size:17px;">Proses Pembayaran</h3>
           <button class="btn btn-soft btn-sm" onclick="closeModal()">Batal</button>
         </div>
@@ -1306,9 +1468,9 @@
           <span class="badge-pill badge-green" style="margin-bottom:6px;">Pembayaran Lunas</span>
           <h3 style="margin:4px 0;">${formatRp(trx.total)}</h3>
           <p style="font-size:12px;color:var(--text-muted);margin:0 0 14px;">Nota ${esc(trx.id)} • ${esc(trx.paymentMethod)}</p>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px;">
-            <button class="btn btn-yellow" onclick="printReceiptForTrx('${esc(trx.id)}')">Cetak Bill Pembayaran</button>
-            <button class="btn btn-dark" onclick="sendReceiptWhatsApp('${esc(trx.id)}')">Kirim Bill via WA</button>
+          <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-bottom:10px;">
+            <button class="btn btn-yellow" style="white-space:normal;" onclick="printReceiptForTrx('${esc(trx.id)}')">Cetak Bill Pembayaran</button>
+            <button class="btn btn-dark" style="white-space:normal;" onclick="sendReceiptWhatsApp('${esc(trx.id)}')">Kirim Bill via WA</button>
           </div>
           <button class="btn btn-soft" style="width:100%;" onclick="closeModal()">Selesai / Pesanan Berikutnya</button>
         </div>
@@ -1427,7 +1589,7 @@
               <h3 style="margin:0;font-size:16px;">Riwayat Transaksi Penjualan</h3>
               ${hasPeriodFilter ? `<div style="font-size:11.5px;color:var(--text-muted);">Periode aktif: <strong>${esc(range.label)}</strong></div>` : ''}
             </div>
-            <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">
+            <div class="toolbar-controls">
               ${hasPeriodFilter ? `
                 <select class="styled-select" style="width:auto;" onchange="salesPeriod=this.value;if(this.value==='CUSTOM'&&!salesCustomStart){salesCustomStart=todayISO();salesCustomEnd=todayISO();}salesPage=1;renderWorkspace();">
                   <option value="TODAY" ${salesPeriod === 'TODAY' ? 'selected' : ''}>Hari Ini</option>
@@ -1441,7 +1603,7 @@
                 </select>
                 ${salesPeriod === 'CUSTOM' ? `
                   <input type="date" class="styled-input" style="width:auto;" value="${esc(salesCustomStart || todayISO())}" onchange="salesCustomStart=this.value;if(!salesCustomEnd||salesCustomEnd<this.value)salesCustomEnd=this.value;salesPage=1;renderWorkspace();" />
-                  <span style="font-size:11px;font-weight:800;color:var(--text-muted);">s/d</span>
+                  <span style="font-size:11px;font-weight:800;color:var(--text-muted);flex:0 0 auto;">s/d</span>
                   <input type="date" class="styled-input" style="width:auto;" value="${esc(salesCustomEnd || salesCustomStart || todayISO())}" onchange="salesCustomEnd=this.value;salesPage=1;renderWorkspace();" />
                 ` : ''}
               ` : ''}
@@ -1471,11 +1633,11 @@
                   : pageRows.map(t => `
                     <tr>
                       <td><strong>${esc(t.id)}</strong></td>
-                      <td>${esc(t.date)} ${esc(t.time)}</td>
+                      <td style="white-space:nowrap;">${esc(t.date)} ${esc(t.time)}</td>
                       <td>${esc(t.tableOrCustomer)} <span style="font-size:10px;color:var(--text-muted);">(${esc(t.orderType)})</span></td>
                       <td>${esc(t.cashier)}</td>
                       <td>${esc(t.paymentMethod)}</td>
-                      <td><strong>${formatRp(t.total)}</strong></td>
+                      <td style="white-space:nowrap;"><strong>${formatRp(t.total)}</strong></td>
                       <td><span class="badge-pill ${t.status === 'PAID' ? 'badge-green' : 'badge-pink'}">${esc(t.status)}</span></td>
                       <td style="white-space:nowrap;">
                         <button class="btn btn-dark btn-sm" onclick="openTransactionDetailModal('${esc(t.id)}')">Detail</button>
@@ -1505,7 +1667,7 @@
       const t = db.transactions.find(x => x.id === trxId);
       if (!t) return;
       openModal(`
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:10px;">
           <div>
             <h3 style="margin:0;font-size:17px;">Detail Nota ${esc(t.id)}</h3>
             <div style="font-size:11.5px;color:var(--text-muted);">${esc(t.date)} ${esc(t.time)} • Kasir: ${esc(t.cashier)}</div>
@@ -1527,8 +1689,8 @@
                   <tr>
                     <td><strong>${esc(it.name)}</strong><div style="font-size:10px;color:var(--text-muted);">${esc(it.brand || '')}</div></td>
                     <td>${it.qty}x</td>
-                    <td>${formatRp(it.price)}</td>
-                    <td><strong>${formatRp(it.price * it.qty)}</strong></td>
+                    <td style="white-space:nowrap;">${formatRp(it.price)}</td>
+                    <td style="white-space:nowrap;"><strong>${formatRp(it.price * it.qty)}</strong></td>
                   </tr>
                 `).join('')}
             </tbody>
@@ -1539,7 +1701,7 @@
         <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:900;padding-top:6px;border-top:1px dashed var(--border-glass);margin-bottom:12px;">
           <span>Total Bayar:</span><span>${formatRp(t.total)}</span>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;">
           <button class="btn btn-yellow" onclick="printReceiptForTrx('${esc(t.id)}')">Cetak Struk</button>
           <button class="btn btn-dark" onclick="sendReceiptWhatsApp('${esc(t.id)}')">Kirim WA</button>
         </div>
@@ -1574,7 +1736,7 @@
         </div>
 
         <div class="bento-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
             <h3 style="margin:0;font-size:16px;">Catatan Kas Laci Operasional</h3>
             <button class="btn btn-dark btn-sm" onclick="openDrawerCashflowModal()">+ Catat Kas Masuk / Keluar</button>
           </div>
@@ -1586,11 +1748,11 @@
                   ? `<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--text-muted);">Belum ada mutasi kas pada shift ini.</td></tr>`
                   : logs.map(c => `
                     <tr>
-                      <td>${esc(c.date)} ${esc(c.time)}</td>
+                      <td style="white-space:nowrap;">${esc(c.date)} ${esc(c.time)}</td>
                       <td>${esc(c.category)}</td>
                       <td>${esc(c.note)}</td>
                       <td><span class="badge-pill ${c.type === 'IN' ? 'badge-green' : 'badge-pink'}">${c.type === 'IN' ? 'Kas Masuk' : 'Kas Keluar'}</span></td>
-                      <td><strong>${formatRp(c.amount)}</strong></td>
+                      <td style="white-space:nowrap;"><strong>${formatRp(c.amount)}</strong></td>
                       <td>${esc(c.pic)}</td>
                     </tr>
                   `).join('')}
@@ -1701,7 +1863,7 @@
               <h3 style="margin:0;font-size:16px;">Stock Gudang &amp; Pre-Batch</h3>
               <div style="font-size:12px;color:var(--text-muted);">Monitoring stok bahan mentah, packaging, dan hasil pre-batch.</div>
             </div>
-            <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">
+            <div class="toolbar-controls">
               <select class="styled-select" style="width:auto;" onchange="invTypeFilter=this.value;invPage=1;renderWorkspace();">
                 <option value="ALL" ${invTypeFilter === 'ALL' ? 'selected' : ''}>Semua Jenis</option>
                 <option value="RAW" ${invTypeFilter === 'RAW' ? 'selected' : ''}>Bahan Mentah</option>
@@ -1733,11 +1895,11 @@
                         <td><code>${esc(i.code)}</code></td>
                         <td><strong>${esc(i.name)}</strong></td>
                         <td><span class="badge-pill ${i.itemType === 'PREBATCH' ? 'badge-yellow' : 'badge-green'}">${i.itemType === 'PREBATCH' ? 'Pre-Batch' : 'Bahan Mentah'}</span></td>
-                        <td><strong>${i.stock} ${esc(i.unit)}</strong></td>
-                        <td>${i.minStock} ${esc(i.unit)}</td>
-                        ${showHpp ? `<td>${formatRp(i.costPerUnit)}</td>` : ''}
+                        <td style="white-space:nowrap;"><strong>${i.stock} ${esc(i.unit)}</strong></td>
+                        <td style="white-space:nowrap;">${i.minStock} ${esc(i.unit)}</td>
+                        ${showHpp ? `<td style="white-space:nowrap;">${formatRp(i.costPerUnit)}</td>` : ''}
                         <td><span class="badge-pill ${low ? 'badge-pink' : 'badge-green'}">${low ? 'Perlu Restock' : 'Aman'}</span></td>
-                        <td><button class="btn btn-soft btn-sm" onclick="openStockAdjustModal('${esc(i.code)}')">Update / Opname</button></td>
+                        <td style="white-space:nowrap;"><button class="btn btn-soft btn-sm" onclick="openStockAdjustModal('${esc(i.code)}')">Update / Opname</button></td>
                       </tr>
                     `;
                   }).join('')}
@@ -1771,16 +1933,16 @@
               <h3 style="margin:0;font-size:16px;">Produksi Pre-Batch &amp; Kalibrasi Yield</h3>
               <div style="font-size:12px;color:var(--text-muted);">Mengacu pada formula resep Operasional Executive Suites dengan jumlah takaran fleksibel di lapangan.</div>
             </div>
-            <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">
+            <div class="toolbar-controls">
               <select class="styled-select" style="width:auto;" onchange="invPageSize=Number(this.value);invPage=1;renderWorkspace();">
                 ${[10, 20, 30, 50].map(sz => `<option value="${sz}" ${invPageSize === sz ? 'selected' : ''}>${sz} baris</option>`).join('')}
               </select>
-              <button class="btn btn-pink" onclick="openPrebatchOpnameModal()">Opname Pre-Batch (Tambah / Waste)</button>
-              <button class="btn btn-yellow" onclick="openBatchProductionModal()">+ Catat Produksi Pre-Batch</button>
+              <button class="btn btn-pink" style="white-space:normal;" onclick="openPrebatchOpnameModal()">Opname Pre-Batch (Tambah / Waste)</button>
+              <button class="btn btn-yellow" style="white-space:normal;" onclick="openBatchProductionModal()">+ Catat Produksi Pre-Batch</button>
             </div>
           </div>
 
-          <div style="display:flex;gap:8px;overflow-x:auto;margin-bottom:12px;padding-bottom:4px;">
+          <div class="no-scroll" style="display:flex;gap:8px;overflow-x:auto;margin-bottom:12px;padding-bottom:4px;">
             ${prebatchItems.map(pb => `
               <div style="background:var(--green-soft);border-radius:14px;padding:9px 12px;min-width:165px;flex-shrink:0;">
                 <div style="font-size:11px;font-weight:800;">${esc(pb.name)}</div>
@@ -1798,10 +1960,10 @@
                   ? `<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--text-muted);">Belum ada catatan produksi pre-batch.</td></tr>`
                   : pageRows.map(b => `
                     <tr>
-                      <td>${esc(b.date)} ${esc(b.time)}</td>
+                      <td style="white-space:nowrap;">${esc(b.date)} ${esc(b.time)}</td>
                       <td><strong>${esc(b.batchName)}</strong></td>
                       <td>${esc(b.outputName)}</td>
-                      <td>${b.targetYield} &rarr; <strong>${b.actualYield} ${esc(b.unit || 'ml')}</strong></td>
+                      <td style="white-space:nowrap;">${b.targetYield} &rarr; <strong>${b.actualYield} ${esc(b.unit || 'ml')}</strong></td>
                       <td style="font-size:11.5px;">${esc(b.ingredientsSummary)}</td>
                       <td style="font-size:11.5px;">${esc(b.calibrationNote || '-')}</td>
                       <td>${esc(b.pic)}</td>
@@ -1904,7 +2066,7 @@
         return showToast('Resep formula Pre-Batch belum tersedia. Buat formula di Jiwara Executive Suites (Operation > Inventori & Pre-Batch)!', true);
       }
       openModal(`
-        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
           <h3 style="margin:0;font-size:16px;">Catat Produksi Pre-Batch</h3>
           <button class="btn btn-soft btn-sm" onclick="closeModal()">Tutup</button>
         </div>
@@ -1912,7 +2074,7 @@
           Mengacu pada SOP resep dari Operasional. Takaran bahan terpakai &amp; hasil jadi (yield) dapat disesuaikan dengan kebutuhan lapangan.
         </p>
 
-        <div style="display:grid;grid-template-columns:2fr 1fr;gap:8px;margin-bottom:10px;">
+        <div style="display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:8px;margin-bottom:10px;">
           <div>
             <label class="field-label">Formula Pre-Batch (SOP Operasional)</label>
             <select id="pbRecipeSelect" class="styled-select" onchange="updateBatchRecipePreview()">
@@ -1926,7 +2088,7 @@
         </div>
 
         <div style="background:var(--green-soft);border-radius:14px;padding:10px 12px;margin-bottom:10px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;margin-bottom:6px;">
             <strong style="font-size:12px;">Bahan Baku Terpakai (Fleksibel)</strong>
             <span id="pbTargetBadge" class="badge-pill badge-yellow">Target: -</span>
           </div>
@@ -1946,7 +2108,7 @@
           <input id="pbCalibNoteInp" type="text" class="styled-input" placeholder="Contoh: Penyesuaian porsi event / susut saringan" />
         </div>
 
-        <button class="btn btn-yellow" style="width:100%;padding:12px;" onclick="submitBatchProduction()">Simpan Produksi &amp; Potong Stok Bahan</button>
+        <button class="btn btn-yellow" style="width:100%;padding:12px;white-space:normal;" onclick="submitBatchProduction()">Simpan Produksi &amp; Potong Stok Bahan</button>
       `);
       updateBatchRecipePreview();
     }
@@ -1984,9 +2146,9 @@
       listBox.innerHTML = activeBatchIngredientsDraft.length === 0
         ? `<div style="font-size:11.5px;color:var(--text-muted);">Formula ini belum memiliki rincian bahan baku.</div>`
         : activeBatchIngredientsDraft.map((item, idx) => `
-          <div style="display:grid;grid-template-columns:1.7fr 1fr auto;gap:6px;align-items:center;margin-bottom:6px;font-size:12px;">
-            <div>
-              <strong>${esc(item.name)}</strong>
+          <div style="display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr) auto;gap:6px;align-items:center;margin-bottom:6px;font-size:12px;">
+            <div style="min-width:0;">
+              <strong style="display:block;overflow:hidden;text-overflow:ellipsis;">${esc(item.name)}</strong>
               <div style="font-size:10.5px;color:var(--text-muted);">Takaran SOP: ${item.sopQty} ${esc(item.unit)}</div>
             </div>
             <input type="number" step="any" min="0" class="styled-input" style="padding:6px 8px;font-size:12px;" value="${item.usedQty}" oninput="activeBatchIngredientsDraft[${idx}].usedQty=Math.max(0,Number(this.value)||0);" />
@@ -2090,7 +2252,7 @@
 
       box.innerHTML = `
         <div class="bento-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
             <h3 style="margin:0;font-size:16px;">Log Mutasi Stok Gudang</h3>
             <select class="styled-select" style="width:auto;" onchange="invPageSize=Number(this.value);invPage=1;renderWorkspace();">
               ${[10, 20, 30, 50].map(sz => `<option value="${sz}" ${invPageSize === sz ? 'selected' : ''}>${sz} baris</option>`).join('')}
@@ -2104,7 +2266,7 @@
                   ? `<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--text-muted);">Belum ada log mutasi stok.</td></tr>`
                   : pageRows.map(l => `
                     <tr>
-                      <td>${esc(l.date)} ${esc(l.time)}</td>
+                      <td style="white-space:nowrap;">${esc(l.date)} ${esc(l.time)}</td>
                       <td><strong>${esc(l.itemName)}</strong></td>
                       <td>${esc(l.type)}</td>
                       <td>${l.qty}</td>
@@ -2187,11 +2349,11 @@
       openModal(`
         <h3 style="margin:0 0 10px;font-size:16px;">Tambah Bahan Baku / Packaging Baru</h3>
         <p style="font-size:12px;color:var(--text-muted);margin-top:0;">Khusus penambahan stok bahan mentah atau kemasan. Item Pre-Batch dikelola melalui menu Operasional Executive Suites.</p>
-        <div style="display:grid;grid-template-columns:1fr 2fr;gap:8px;margin-bottom:8px;">
+        <div style="display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:8px;margin-bottom:8px;">
           <div><label class="field-label">Kode Bahan</label><input id="newInvCode" type="text" class="styled-input" value="BHN-${db.inventory.length + 11}" /></div>
           <div><label class="field-label">Nama Bahan Baku / Packaging</label><input id="newInvName" type="text" class="styled-input" placeholder="Contoh: Susu UHT / Cup 16oz" /></div>
         </div>
-        <div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px;">
+        <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px;">
           <div><label class="field-label">Stok Awal</label><input id="newInvStock" type="number" class="styled-input" value="0" /></div>
           <div><label class="field-label">Min. Stok</label><input id="newInvMin" type="number" class="styled-input" value="5" /></div>
           <div><label class="field-label">Satuan</label><input id="newInvUnit" type="text" class="styled-input" value="gram" /></div>
@@ -2238,7 +2400,7 @@
               Status Anda hari ini: <strong>${myRec ? `Masuk ${esc(myRec.clockIn)} | Pulang ${esc(myRec.clockOut)}` : 'Belum Clock-In'}</strong>
             </div>
           </div>
-          <div style="display:flex;gap:8px;">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
             ${!myRec ? `<button class="btn btn-yellow" onclick="clockInCurrentUser()">Clock-In Masuk Kerja</button>` : ''}
             ${myRec && myRec.clockOut === '-' ? `<button class="btn btn-pink" onclick="clockOutCurrentUser()">Clock-Out Pulang</button>` : ''}
           </div>
@@ -2253,7 +2415,7 @@
                   ? `<tr><td colspan="6" style="text-align:center;padding:20px;color:var(--text-muted);">Belum ada data absensi.</td></tr>`
                   : list.map(a => `
                     <tr>
-                      <td>${esc(a.date)}</td>
+                      <td style="white-space:nowrap;">${esc(a.date)}</td>
                       <td><strong>${esc(a.staffName)}</strong></td>
                       <td>${esc(a.role)}</td>
                       <td>${esc(a.clockIn)}</td>
@@ -2306,11 +2468,11 @@
           <p style="font-size:12px;color:var(--text-muted);margin-top:0;">Hitung fisik uang tunai di laci, kirim rekap WhatsApp, lalu konfirmasi tutup shift dengan PIN 6-Digit Anda.</p>
 
           <div style="background:var(--green-soft);border-radius:16px;padding:12px 14px;margin-bottom:12px;font-size:12.5px;">
-            <div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Modal Awal Shift:</span><strong>${formatRp(drawer.openingCash)}</strong></div>
-            <div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Penjualan Tunai (Cash):</span><strong>${formatRp(drawer.cashSales)}</strong></div>
-            <div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Penjualan Non-Tunai:</span><strong>${formatRp(drawer.nonCashSales)}</strong></div>
-            <div style="display:flex;justify-content:space-between;margin-bottom:4px;"><span>Kas Masuk / Keluar Laci:</span><strong>+${formatRp(drawer.cashIn)} / -${formatRp(drawer.cashOut)}</strong></div>
-            <div style="display:flex;justify-content:space-between;padding-top:6px;border-top:1px dashed var(--border-glass);font-size:14px;">
+            <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:4px;"><span>Modal Awal Shift:</span><strong>${formatRp(drawer.openingCash)}</strong></div>
+            <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:4px;"><span>Penjualan Tunai (Cash):</span><strong>${formatRp(drawer.cashSales)}</strong></div>
+            <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:4px;"><span>Penjualan Non-Tunai:</span><strong>${formatRp(drawer.nonCashSales)}</strong></div>
+            <div style="display:flex;justify-content:space-between;gap:8px;margin-bottom:4px;"><span>Kas Masuk / Keluar Laci:</span><strong>+${formatRp(drawer.cashIn)} / -${formatRp(drawer.cashOut)}</strong></div>
+            <div style="display:flex;justify-content:space-between;gap:8px;padding-top:6px;border-top:1px dashed var(--border-glass);font-size:14px;">
               <span>Ekspektasi Cash Laci:</span><strong>${formatRp(drawer.expectedCash)}</strong>
             </div>
           </div>
@@ -2326,9 +2488,9 @@
             <input id="closingPinInput" type="password" inputmode="numeric" maxlength="6" autocomplete="new-password" class="styled-input" placeholder="Masukkan 6 digit PIN Anda" />
           </div>
 
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-            <button class="btn btn-dark" onclick="sendClosingReportWhatsApp(${drawer.openingCash},${drawer.cashSales},${drawer.nonCashSales},${drawer.cashIn},${drawer.cashOut},${drawer.expectedCash})">Kirim Rekap WA</button>
-            <button class="btn btn-yellow" onclick="confirmCloseShift(${drawer.openingCash},${drawer.cashSales},${drawer.nonCashSales},${drawer.expectedCash})">Konfirmasi Tutup Shift</button>
+          <div class="cart-btn-row-2" style="margin-bottom:0;">
+            <button class="btn btn-dark" style="white-space:normal;" onclick="sendClosingReportWhatsApp(${drawer.openingCash},${drawer.cashSales},${drawer.nonCashSales},${drawer.cashIn},${drawer.cashOut},${drawer.expectedCash})">Kirim Rekap WA</button>
+            <button class="btn btn-yellow" style="white-space:normal;" onclick="confirmCloseShift(${drawer.openingCash},${drawer.cashSales},${drawer.nonCashSales},${drawer.expectedCash})">Konfirmasi Tutup Shift</button>
           </div>
         </div>
       `;
@@ -2423,7 +2585,7 @@
       const role = getNormalizedPosRole(currentUser);
       const isConnected = Boolean(btDevice && btDevice.gatt && btDevice.gatt.connected);
       area.innerHTML = `
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(310px,1fr));gap:14px;">
+        <div class="settings-grid">
           <div class="bento-card">
             <h3 style="margin:0 0 8px;font-size:16px;">Sync Cloud (Google Sheets)</h3>
             <p style="font-size:12px;color:var(--text-muted);margin-top:0;">Sinkronisasi data menu, stok, promo, resep pre-batch, order aktif, dan transaksi ke Master Spreadsheet.</p>
@@ -2432,9 +2594,9 @@
                 <label class="field-label">URL Web App Google Apps Script</label>
                 <input id="posWebhookInput" type="url" class="styled-input" value="${esc(db.settings.webhookUrl)}" placeholder="https://script.google.com/macros/s/.../exec" />
               </div>
-              <button class="btn btn-yellow" style="margin-right:6px;" onclick="savePosWebhookUrl()">Simpan URL</button>
+              <button class="btn btn-yellow" style="margin-right:6px;margin-bottom:6px;" onclick="savePosWebhookUrl()">Simpan URL</button>
             ` : ''}
-            <button class="btn btn-dark" onclick="pullFromCloudMaster(true)">Tarik Data Cloud Sekarang</button>
+            <button class="btn btn-dark" style="margin-bottom:6px;" onclick="pullFromCloudMaster(true)">Tarik Data Cloud Sekarang</button>
             <div style="margin-top:10px;font-size:11.5px;color:var(--text-muted);">
               Antrean Offline Tertunda: <strong>${db.offlineQueue.length} item</strong>
             </div>
