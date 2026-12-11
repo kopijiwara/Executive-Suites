@@ -262,7 +262,7 @@
 </head>
 <body>
 
-  <!-- ==================== LOGIN SCREEN (6-DIGIT PIN, NO SUGGESTION, NO PERSISTENT PIN) ==================== -->
+  <!-- ==================== LOGIN SCREEN (6-DIGIT PIN) ==================== -->
   <div id="loginScreen" class="login-shell">
     <div class="login-card">
       <img id="loginLogoImg" src="./icon-192.png" alt="Kopi Jiwara" style="width:64px;height:64px;border-radius:18px;object-fit:cover;border:2px solid var(--green-deep);background:#0B2E23;" />
@@ -346,7 +346,7 @@
   <div id="toastBanner" class="toast-banner hidden"></div>
 
   <script>
-    // ==================== KONSTANTA & STATE GLOBAL POS v4.1 ====================
+    // ==================== KONSTANTA & STATE GLOBAL POS v4.2 ====================
     const STORAGE_KEY = 'kopi_jiwara_pos_v4_db';
     const DEFAULT_JIWARA_LOGO_URL = './icon-192.png';
 
@@ -406,12 +406,16 @@
     let activeOpenOrderId = null;
     let recentlyClosedOpenOrderIds = {};
 
-    // State Paginasi & Subtab
+    // State Penjualan & Filter Periode (Team Leader / Manager / Super Admin / Owner)
+    let salesPeriod = 'TODAY';
+    let salesCustomStart = '';
+    let salesCustomEnd = '';
     let salesFilterStatus = 'ALL';
     let salesSearch = '';
     let salesPage = 1;
     let salesPageSize = 10;
 
+    // State Inventori & Paginasi
     let invSubtab = 'stok';
     let invTypeFilter = 'ALL';
     let invSearch = '';
@@ -444,6 +448,14 @@
     function nowTimeStr() {
       const d = new Date();
       return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
+    }
+    function normalizeCloudDate(val) {
+      if (!val) return '';
+      const s = String(val).trim();
+      if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+      const m = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{4})/);
+      if (m) return `${m[3]}-${('0' + m[2]).slice(-2)}-${('0' + m[1]).slice(-2)}`;
+      return s;
     }
     function normalizePin6(raw) {
       let digits = String(raw || '').replace(/\D/g, '');
@@ -494,6 +506,59 @@
       } catch (e) {}
     }
 
+    // ==================== HELPER FILTER PERIODE TANGGAL ====================
+    function getDateRangeForPeriod(periodKey, customStart, customEnd) {
+      const today = todayISO();
+      const now = new Date();
+      if (periodKey === 'ALL_TIME') {
+        return { start: '2020-01-01', end: '2099-12-31', label: 'Semua Waktu' };
+      }
+      if (periodKey === 'TODAY') {
+        return { start: today, end: today, label: `Hari Ini (${today})` };
+      }
+      if (periodKey === 'YESTERDAY') {
+        const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+        const yStr = y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0');
+        return { start: yStr, end: yStr, label: `Kemarin (${yStr})` };
+      }
+      if (periodKey === 'THIS_WEEK') {
+        const day = now.getDay();
+        const diffToMon = (day === 0 ? -6 : 1) - day;
+        const mon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMon);
+        const mStr = mon.getFullYear() + '-' + String(mon.getMonth() + 1).padStart(2, '0') + '-' + String(mon.getDate()).padStart(2, '0');
+        return { start: mStr, end: today, label: `Minggu Ini (${mStr} s/d ${today})` };
+      }
+      if (periodKey === 'LAST_WEEK') {
+        const day = now.getDay();
+        const diffToMon = (day === 0 ? -6 : 1) - day;
+        const thisMon = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMon);
+        const lastMon = new Date(thisMon.getFullYear(), thisMon.getMonth(), thisMon.getDate() - 7);
+        const lastSun = new Date(thisMon.getFullYear(), thisMon.getMonth(), thisMon.getDate() - 1);
+        const sStr = lastMon.getFullYear() + '-' + String(lastMon.getMonth() + 1).padStart(2, '0') + '-' + String(lastMon.getDate()).padStart(2, '0');
+        const eStr = lastSun.getFullYear() + '-' + String(lastSun.getMonth() + 1).padStart(2, '0') + '-' + String(lastSun.getDate()).padStart(2, '0');
+        return { start: sStr, end: eStr, label: `Minggu Lalu (${sStr} s/d ${eStr})` };
+      }
+      if (periodKey === 'THIS_MONTH') {
+        const sStr = today.slice(0, 7) + '-01';
+        return { start: sStr, end: today, label: `Bulan Ini (${today.slice(0, 7)})` };
+      }
+      if (periodKey === 'LAST_MONTH') {
+        const lm = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+        const lmEnd = new Date(now.getFullYear(), now.getMonth(), 0);
+        const sStr = lm.getFullYear() + '-' + String(lm.getMonth() + 1).padStart(2, '0') + '-01';
+        const eStr = lmEnd.getFullYear() + '-' + String(lmEnd.getMonth() + 1).padStart(2, '0') + '-' + String(lmEnd.getDate()).padStart(2, '0');
+        return { start: sStr, end: eStr, label: `Bulan Lalu (${sStr.slice(0, 7)})` };
+      }
+      const s = customStart || today;
+      const e = customEnd || s;
+      return { start: s, end: e, label: `${s} s/d ${e}` };
+    }
+
+    function isDateInRange(dateStr, range) {
+      const d = normalizeCloudDate(dateStr);
+      return d >= range.start && d <= range.end;
+    }
+
     // ==================== RBAC: PEMETAAN 4 ROLE POS ====================
     function getNormalizedPosRole(user) {
       const r = String((user && user.role) || '').toLowerCase();
@@ -504,6 +569,10 @@
     }
     function canAuthorizeVoid(staffObj) {
       const role = getNormalizedPosRole(staffObj);
+      return role === 'OWNER' || role === 'MANAGER' || role === 'TEAM_LEADER';
+    }
+    function canFilterSalesHistory() {
+      const role = getNormalizedPosRole(currentUser);
       return role === 'OWNER' || role === 'MANAGER' || role === 'TEAM_LEADER';
     }
     function canViewHppAndFullHistory() {
@@ -566,6 +635,11 @@
       currentUser = { id: target.id, name: target.name, role: target.role };
       loginPinBuffer = '';
       updatePinDotsUI('loginPinDots', 0);
+
+      salesPeriod = 'TODAY';
+      salesCustomStart = todayISO();
+      salesCustomEnd = todayISO();
+      salesPage = 1;
 
       document.getElementById('loginScreen').classList.add('hidden');
       document.getElementById('appShell').classList.remove('hidden');
@@ -650,7 +724,7 @@
       return { isOpen: true, openedBy: db.shift.openedBy, openedAt: db.shift.openedAt, openingCash, cashSales, nonCashSales, cashIn, cashOut, expectedCash };
     }
 
-    // ==================== TAB 1: KASIR (DROPDOWN PROMO AKTIF, MENU GRID, OPEN ORDERS, SPLIT BILL) ====================
+    // ==================== TAB 1: KASIR ====================
     function renderPosPromoSelectHtml() {
       const today = todayISO();
       const activePromos = (db.promos || []).filter(p => {
@@ -1308,11 +1382,13 @@
       showToast(`Diotorisasi oleh ${authStaff.name}`);
     }
 
-    // ==================== TAB 2: PENJUALAN ====================
+    // ==================== TAB 2: PENJUALAN (DENGAN FILTER PERIODE UNTUK TL / MANAGER / SUPER ADMIN / OWNER) ====================
     function renderSalesTab(area) {
-      const fullAccess = canViewHppAndFullHistory();
-      const baseTrxs = fullAccess
-        ? db.transactions
+      const hasPeriodFilter = canFilterSalesHistory();
+      const range = getDateRangeForPeriod(salesPeriod, salesCustomStart, salesCustomEnd);
+
+      const baseTrxs = hasPeriodFilter
+        ? db.transactions.filter(t => isDateInRange(t.date, range))
         : (db.shift.isOpen ? db.transactions.filter(t => isRecordInActiveShift(t)) : db.transactions.filter(t => t.date === todayISO()));
 
       const paid = baseTrxs.filter(t => t.status === 'PAID');
@@ -1336,7 +1412,7 @@
       area.innerHTML = `
         <div class="bento-grid-4" style="margin-bottom:14px;">
           <div class="kpi-tile dark">
-            <div class="kpi-label">${fullAccess ? 'Total Omzet Lunas' : 'Omzet Shift / Hari Ini'}</div>
+            <div class="kpi-label">${hasPeriodFilter ? 'Omzet Lunas • ' + esc(range.label) : 'Omzet Shift / Hari Ini'}</div>
             <div class="kpi-value">${formatRp(totalSales)}</div>
             <div class="kpi-sub">${paid.length} Nota Lunas</div>
           </div>
@@ -1347,8 +1423,28 @@
 
         <div class="bento-card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
-            <h3 style="margin:0;font-size:16px;">Riwayat Transaksi Penjualan</h3>
+            <div>
+              <h3 style="margin:0;font-size:16px;">Riwayat Transaksi Penjualan</h3>
+              ${hasPeriodFilter ? `<div style="font-size:11.5px;color:var(--text-muted);">Periode aktif: <strong>${esc(range.label)}</strong></div>` : ''}
+            </div>
             <div style="display:flex;gap:7px;flex-wrap:wrap;align-items:center;">
+              ${hasPeriodFilter ? `
+                <select class="styled-select" style="width:auto;" onchange="salesPeriod=this.value;if(this.value==='CUSTOM'&&!salesCustomStart){salesCustomStart=todayISO();salesCustomEnd=todayISO();}salesPage=1;renderWorkspace();">
+                  <option value="TODAY" ${salesPeriod === 'TODAY' ? 'selected' : ''}>Hari Ini</option>
+                  <option value="YESTERDAY" ${salesPeriod === 'YESTERDAY' ? 'selected' : ''}>Kemarin</option>
+                  <option value="THIS_WEEK" ${salesPeriod === 'THIS_WEEK' ? 'selected' : ''}>Minggu Ini</option>
+                  <option value="LAST_WEEK" ${salesPeriod === 'LAST_WEEK' ? 'selected' : ''}>Minggu Lalu</option>
+                  <option value="THIS_MONTH" ${salesPeriod === 'THIS_MONTH' ? 'selected' : ''}>Bulan Ini</option>
+                  <option value="LAST_MONTH" ${salesPeriod === 'LAST_MONTH' ? 'selected' : ''}>Bulan Lalu</option>
+                  <option value="CUSTOM" ${salesPeriod === 'CUSTOM' ? 'selected' : ''}>Custom Date</option>
+                  <option value="ALL_TIME" ${salesPeriod === 'ALL_TIME' ? 'selected' : ''}>Semua Waktu</option>
+                </select>
+                ${salesPeriod === 'CUSTOM' ? `
+                  <input type="date" class="styled-input" style="width:auto;" value="${esc(salesCustomStart || todayISO())}" onchange="salesCustomStart=this.value;if(!salesCustomEnd||salesCustomEnd<this.value)salesCustomEnd=this.value;salesPage=1;renderWorkspace();" />
+                  <span style="font-size:11px;font-weight:800;color:var(--text-muted);">s/d</span>
+                  <input type="date" class="styled-input" style="width:auto;" value="${esc(salesCustomEnd || salesCustomStart || todayISO())}" onchange="salesCustomEnd=this.value;salesPage=1;renderWorkspace();" />
+                ` : ''}
+              ` : ''}
               <select class="styled-select" style="width:auto;" onchange="salesFilterStatus=this.value;salesPage=1;renderWorkspace();">
                 <option value="ALL" ${salesFilterStatus === 'ALL' ? 'selected' : ''}>Semua Status</option>
                 <option value="PAID" ${salesFilterStatus === 'PAID' ? 'selected' : ''}>Lunas (PAID)</option>
@@ -1371,7 +1467,7 @@
               </thead>
               <tbody>
                 ${pageRows.length === 0
-                  ? `<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--text-muted);">Belum ada data transaksi.</td></tr>`
+                  ? `<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--text-muted);">Belum ada data transaksi pada periode ini.</td></tr>`
                   : pageRows.map(t => `
                     <tr>
                       <td><strong>${esc(t.id)}</strong></td>
@@ -1382,6 +1478,7 @@
                       <td><strong>${formatRp(t.total)}</strong></td>
                       <td><span class="badge-pill ${t.status === 'PAID' ? 'badge-green' : 'badge-pink'}">${esc(t.status)}</span></td>
                       <td style="white-space:nowrap;">
+                        <button class="btn btn-dark btn-sm" onclick="openTransactionDetailModal('${esc(t.id)}')">Detail</button>
                         <button class="btn btn-soft btn-sm" onclick="printReceiptForTrx('${esc(t.id)}')">Struk</button>
                         <button class="btn btn-soft btn-sm" onclick="sendReceiptWhatsApp('${esc(t.id)}')">WA</button>
                         ${t.status === 'PAID' ? `<button class="btn btn-danger btn-sm" onclick="voidPaidTransaction('${esc(t.id)}')">Void</button>` : ''}
@@ -1402,6 +1499,51 @@
           </div>
         </div>
       `;
+    }
+
+    function openTransactionDetailModal(trxId) {
+      const t = db.transactions.find(x => x.id === trxId);
+      if (!t) return;
+      openModal(`
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
+          <div>
+            <h3 style="margin:0;font-size:17px;">Detail Nota ${esc(t.id)}</h3>
+            <div style="font-size:11.5px;color:var(--text-muted);">${esc(t.date)} ${esc(t.time)} • Kasir: ${esc(t.cashier)}</div>
+          </div>
+          <button class="btn btn-soft btn-sm" onclick="closeModal()">Tutup</button>
+        </div>
+        <div style="background:var(--green-soft);border-radius:14px;padding:10px 12px;margin-bottom:12px;font-size:12px;">
+          <div>Pelanggan / Tipe: <strong>${esc(t.tableOrCustomer)} (${esc(t.orderType)})</strong></div>
+          <div>Metode Bayar: <strong>${esc(t.paymentMethod)}</strong> • Status: <strong>${esc(t.status)}</strong></div>
+          ${t.promoCode && t.promoCode !== '-' ? `<div>Kode Promo: <strong>${esc(t.promoCode)}</strong></div>` : ''}
+        </div>
+        <div class="table-box" style="margin-bottom:12px;">
+          <table class="compact-table">
+            <thead><tr><th>Menu</th><th>Qty</th><th>Harga</th><th>Subtotal</th></tr></thead>
+            <tbody>
+              ${(t.items || []).length === 0
+                ? `<tr><td colspan="4" style="text-align:center;color:var(--text-muted);">Rincian item tidak tersedia.</td></tr>`
+                : (t.items || []).map(it => `
+                  <tr>
+                    <td><strong>${esc(it.name)}</strong><div style="font-size:10px;color:var(--text-muted);">${esc(it.brand || '')}</div></td>
+                    <td>${it.qty}x</td>
+                    <td>${formatRp(it.price)}</td>
+                    <td><strong>${formatRp(it.price * it.qty)}</strong></td>
+                  </tr>
+                `).join('')}
+            </tbody>
+          </table>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:12.5px;margin-bottom:4px;"><span>Subtotal:</span><strong>${formatRp(t.subtotal)}</strong></div>
+        <div style="display:flex;justify-content:space-between;font-size:12.5px;color:#BE185D;margin-bottom:4px;"><span>Diskon:</span><strong>-${formatRp(t.discount || 0)}</strong></div>
+        <div style="display:flex;justify-content:space-between;font-size:15px;font-weight:900;padding-top:6px;border-top:1px dashed var(--border-glass);margin-bottom:12px;">
+          <span>Total Bayar:</span><span>${formatRp(t.total)}</span>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <button class="btn btn-yellow" onclick="printReceiptForTrx('${esc(t.id)}')">Cetak Struk</button>
+          <button class="btn btn-dark" onclick="sendReceiptWhatsApp('${esc(t.id)}')">Kirim WA</button>
+        </div>
+      `);
     }
 
     function voidPaidTransaction(trxId) {
@@ -1756,7 +1898,6 @@
       showToast('Opname Pre-Batch berhasil disimpan!');
     }
 
-    // MODAL PRODUKSI PRE-BATCH MENGACU RESEP OPERASIONAL DENGAN JUMLAH FLEKSIBEL
     function openBatchProductionModal() {
       const recipes = db.batchRecipes || [];
       if (recipes.length === 0) {
@@ -2042,7 +2183,6 @@
       showToast('Stok berhasil diperbarui!');
     }
 
-    // HANYA TAMBAH BAHAN BAKU / PACKAGING (OPSI PRE-BATCH DIHAPUS DARI SINI)
     function openAddInventoryModal() {
       openModal(`
         <h3 style="margin:0 0 10px;font-size:16px;">Tambah Bahan Baku / Packaging Baru</h3>
