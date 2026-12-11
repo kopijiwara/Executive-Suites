@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0B2E23" />
   <title>Jiwara Executive Suites</title>
-  <link rel="manifest" href="manifest-executive.json">
+  <link id="dynamicManifestLink" rel="manifest" href="manifest-executive.json">
   <link rel="icon" type="image/png" href="../assets/icon-exec-192.png">
   <link rel="apple-touch-icon" href="../assets/icon-exec-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -217,7 +217,6 @@
     }
     .toast-banner.err { background: #BE185D; }
   </style>
-  <link id="dynamicManifestLink" rel="manifest" href="manifest-executive.json">
   <script>
     (function () {
       var pageParam = (new URLSearchParams(window.location.search).get('page') || '').toLowerCase();
@@ -229,7 +228,7 @@
         hr: 'manifest-hr.json'
       };
       if (manifestMap[pageParam]) {
-      document.getElementById('dynamicManifestLink').setAttribute('href', manifestMap[pageParam]);
+        document.getElementById('dynamicManifestLink').setAttribute('href', manifestMap[pageParam]);
       }
     })();
   </script>
@@ -239,7 +238,7 @@
   <!-- ==================== LOGIN SCREEN (6-DIGIT PIN, ANTI-SUGESTI) ==================== -->
   <div id="loginScreen" class="login-shell">
     <div class="login-card">
-      <img id="loginLogoImg" src="./icon-192.png" alt="Jiwara Executive Suites" style="width:66px;height:66px;border-radius:18px;object-fit:cover;border:2px solid var(--yellow);background:#0B2E23;" />
+      <img id="loginLogoImg" src="../assets/icon-exec-192.png" onerror="this.onerror=null;this.src='../assets/icon-exec-192.png';" alt="Jiwara Executive Suites" style="width:66px;height:66px;border-radius:18px;object-fit:cover;border:2px solid var(--yellow);background:#0B2E23;" />
       <div style="margin-top:8px;font-size:11px;font-weight:800;letter-spacing:1.2px;color:var(--yellow-dark);text-transform:uppercase;">Management &amp; BI Portal</div>
       <h2 style="margin:2px 0 4px;font-size:21px;font-weight:900;">Jiwara Executive Suites</h2>
       <p style="margin:0 0 14px;font-size:12px;color:var(--text-muted);">Otentikasi Eksekutif &amp; Departemen (PIN 6-Digit)</p>
@@ -273,7 +272,7 @@
       <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--text-muted);">
         <span id="loginSyncStatusText">Cloud: Siap</span>
         <div style="display:flex;gap:6px;">
-          <a href="./index.html" class="btn btn-soft btn-sm" style="text-decoration:none;">Buka POS</a>
+          <a href="../pos/index.html" class="btn btn-soft btn-sm" style="text-decoration:none;">Buka POS</a>
           <button type="button" class="btn btn-dark btn-sm" onclick="pullFromCloudMaster(true)">Sync Data</button>
         </div>
       </div>
@@ -285,7 +284,7 @@
     <header class="topbar">
       <div class="topbar-row">
         <div style="display:flex;align-items:center;gap:10px;min-width:0;">
-          <img id="headerLogoImg" src="./icon-192.png" alt="Logo" style="width:40px;height:40px;border-radius:12px;object-fit:cover;border:1.5px solid var(--yellow);flex-shrink:0;" />
+          <img id="headerLogoImg" src="../assets/icon-exec-192.png" onerror="this.onerror=null;this.src='../assets/icon-exec-192.png';" alt="Logo" style="width:40px;height:40px;border-radius:12px;object-fit:cover;border:1.5px solid var(--yellow);flex-shrink:0;" />
           <div style="min-width:0;">
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
               <strong style="font-size:15px;">Jiwara Executive Suites</strong>
@@ -322,7 +321,8 @@
   <script>
     // ==================== KONSTANTA & STATE GLOBAL EXECUTIVE SUITES ====================
     const STORAGE_KEY = 'jiwara_executive_suites_v1_db';
-    const DEFAULT_JIWARA_LOGO_URL = './icon-192.png';
+    const EXEC_SESSION_KEY = 'jiwara_exec_active_session_v1';
+    const DEFAULT_JIWARA_LOGO_URL = '../assets/icon-exec-192.png';
 
     let db = {
       settings: {
@@ -357,7 +357,7 @@
       stockLogs: [],
       staff: [
         { id: 'STF-1', name: 'Jiwara', role: 'Owner', execRole: 'Super Admin / Owner', pin: '327100', dailyWage: 0, nik: '', phone: '', address: '', birthDate: '', joinDate: '2026-01-01', employmentStatus: 'Aktif', active: true },
-        { id: 'STF-2', name: 'Aditya', role: 'Manager', execRole: 'Operation', pin: '553500', dailyWage: 0, nik: '', phone: '', address: '', birthDate: '', joinDate: '2026-01-01', employmentStatus: 'Aktif', active: true }
+        { id: 'STF-2', name: 'Aditya', role: 'Manager', execRole: 'Operation', pin: '553500', dailyWage: 0, nik: '', phone: '', address: '', birthDate: '2026-01-01', employmentStatus: 'Aktif', active: true }
       ],
       promos: [],
       customers: [],
@@ -493,7 +493,7 @@
           }
         }
         const urlParams = new URLSearchParams(window.location.search);
-        const syncParam = urlParams.get('sync');
+        const syncParam = urlParams.get('sync') || urlParams.get('cloud');
         if (syncParam && syncParam.startsWith('http')) {
           db.settings.webhookUrl = syncParam.trim();
           saveDB();
@@ -503,6 +503,53 @@
       if (!dashCustomEnd) dashCustomEnd = todayISO();
       if (!finSettlementCustomStart) finSettlementCustomStart = todayISO();
       if (!finSettlementCustomEnd) finSettlementCustomEnd = todayISO();
+    }
+
+    // ==================== MANAJEMEN KUNCI SESI LOGIN (ANTI-LOGOUT SAAT REFRESH) ====================
+    function saveExecSession() {
+      if (!currentUser || !currentUser.id) return;
+      try {
+        localStorage.setItem(EXEC_SESSION_KEY, JSON.stringify({
+          staffId: currentUser.id,
+          activeTab: activeTab,
+          savedAt: new Date().toISOString()
+        }));
+      } catch (e) {}
+    }
+    function clearExecSession() {
+      try { localStorage.removeItem(EXEC_SESSION_KEY); } catch (e) {}
+    }
+    function restoreExecSession() {
+      try {
+        const raw = localStorage.getItem(EXEC_SESSION_KEY);
+        if (!raw) return false;
+        const sess = JSON.parse(raw);
+        if (!sess || !sess.staffId) {
+          clearExecSession();
+          return false;
+        }
+        const stf = db.staff.find(s => s.id === sess.staffId);
+        if (!stf || !canAccessExecutivePortal(stf)) {
+          clearExecSession();
+          return false;
+        }
+        currentUser = { ...stf, execRole: resolveExecRole(stf) };
+        const allowed = getAllowedExecTabs();
+        if (sess.activeTab && allowed.some(t => t.id === sess.activeTab)) {
+          activeTab = sess.activeTab;
+        } else {
+          activeTab = allowed.length ? allowed[0].id : 'dashboard';
+        }
+        document.getElementById('loginScreen').classList.add('hidden');
+        document.getElementById('appShell').classList.remove('hidden');
+        renderTopBar();
+        renderNavBar();
+        renderWorkspace();
+        return true;
+      } catch (e) {
+        clearExecSession();
+        return false;
+      }
     }
 
     // ==================== RBAC: PEMETAAN 6 ROLE EXECUTIVE SUITES ====================
@@ -601,7 +648,8 @@
       sel.innerHTML = eligible.length === 0
         ? `<option value="">-- Tidak ada akun manajemen aktif --</option>`
         : eligible.map(s => `<option value="${esc(s.id)}">${esc(s.name)} — (${esc(resolveExecRole(s))})</option>`).join('');
-      document.getElementById('loginLogoImg').src = db.settings.logoDataUrl || DEFAULT_JIWARA_LOGO_URL;
+      const logoEl = document.getElementById('loginLogoImg');
+      if (logoEl) logoEl.src = db.settings.logoDataUrl || DEFAULT_JIWARA_LOGO_URL;
     }
     function updatePinDotsUI(len) {
       document.querySelectorAll('#loginPinDots .pin-dot').forEach((d, i) => d.classList.toggle('filled', i < len));
@@ -632,12 +680,14 @@
       document.getElementById('appShell').classList.remove('hidden');
       const allowed = getAllowedExecTabs();
       activeTab = allowed.length ? allowed[0].id : 'dashboard';
+      saveExecSession();
       renderTopBar();
       renderNavBar();
       renderWorkspace();
       showToast(`Selamat datang di Jiwara Executive Suites, ${currentUser.name}!`);
     }
     function handleLogoutAction() {
+      clearExecSession();
       currentUser = null;
       loginPinBuffer = '';
       document.getElementById('appShell').classList.add('hidden');
@@ -648,7 +698,8 @@
 
     function renderTopBar() {
       if (!currentUser) return;
-      document.getElementById('headerLogoImg').src = db.settings.logoDataUrl || DEFAULT_JIWARA_LOGO_URL;
+      const headerLogoEl = document.getElementById('headerLogoImg');
+      if (headerLogoEl) headerLogoEl.src = db.settings.logoDataUrl || DEFAULT_JIWARA_LOGO_URL;
       document.getElementById('headerRoleBadge').textContent = currentUser.execRole;
       document.getElementById('headerUserSubtitle').textContent = `${currentUser.name} • ${db.settings.outletName}`;
       updateCloudIndicator();
@@ -657,7 +708,7 @@
       const tabs = getAllowedExecTabs();
       if (!tabs.some(t => t.id === activeTab) && tabs.length) activeTab = tabs[0].id;
       document.getElementById('mainNavBar').innerHTML = tabs.map(t =>
-        `<button class="nav-tab ${activeTab === t.id ? 'active' : ''}" onclick="activeTab='${t.id}';renderNavBar();renderWorkspace();">${t.label}</button>`
+        `<button class="nav-tab ${activeTab === t.id ? 'active' : ''}" onclick="activeTab='${t.id}';saveExecSession();renderNavBar();renderWorkspace();">${t.label}</button>`
       ).join('');
     }
     function renderWorkspace() {
@@ -3309,7 +3360,7 @@
           <div class="bento-card" style="margin-bottom:0;">
             <h3 style="margin:0 0 12px;font-size:16px;">Informasi Outlet &amp; Logo Resmi</h3>
             <div style="display:flex;align-items:center;gap:12px;background:var(--green-soft);padding:10px 12px;border-radius:16px;margin-bottom:12px;">
-              <img id="execLogoPreview" src="${logoPreview}" alt="Logo Outlet" style="width:54px;height:54px;border-radius:14px;object-fit:cover;border:2px solid var(--green-deep);background:#0B2E23;" />
+              <img id="execLogoPreview" src="${logoPreview}" onerror="this.onerror=null;this.src='../assets/icon-exec-192.png';" alt="Logo Outlet" style="width:54px;height:54px;border-radius:14px;object-fit:cover;border:2px solid var(--green-deep);background:#0B2E23;" />
               <div>
                 <div style="font-size:12px;font-weight:900;">Logo Outlet &amp; Aplikasi</div>
                 <div style="display:flex;gap:6px;margin-top:6px;">
@@ -3392,10 +3443,11 @@
     function copyPosAutoSyncLink() {
       const url = (db.settings.webhookUrl || '').trim();
       if (!url) return showToast('Isi URL Web App terlebih dahulu!', true);
-      const posUrl = window.location.origin + window.location.pathname.replace('executive.html', 'index.html') + '?sync=' + encodeURIComponent(url);
-      navigator.clipboard.writeText(posUrl);
-      const baseRoot = window.location.href.split('?')[0].replace(/\/executive\/(index\.html)?$/i, '');
-      const posAutoSyncUrl = `${baseRoot}/pos/index.html?cloud=${encodeURIComponent(cloudUrl)}`;
+      const baseRoot = window.location.href.split('?')[0].replace(/\/executive(\/index\.html)?\/?$/i, '');
+      const posAutoSyncUrl = `${baseRoot}/pos/index.html?sync=${encodeURIComponent(url)}`;
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(posAutoSyncUrl).catch(() => {});
+      }
       showToast('Link Auto-Sync POS System disalin!');
     }
 
@@ -3473,8 +3525,20 @@
           if (Array.isArray(json.marketingItems)) db.marketingItems = json.marketingItems;
 
           saveDB();
-          if (!currentUser) renderLoginStaffDropdown();
-          else renderWorkspace();
+          if (!currentUser) {
+            if (!restoreExecSession()) renderLoginStaffDropdown();
+          } else {
+            const refreshedStaff = db.staff.find(s => s.id === currentUser.id);
+            if (!refreshedStaff || !canAccessExecutivePortal(refreshedStaff)) {
+              handleLogoutAction();
+              showToast('Akses sesi telah diperbarui oleh Admin.', true);
+            } else {
+              currentUser = { ...refreshedStaff, execRole: resolveExecRole(refreshedStaff) };
+              saveExecSession();
+              renderNavBar();
+              renderWorkspace();
+            }
+          }
           if (manual) showToast('Seluruh data Executive Suites berhasil disinkronkan!');
         }
       } catch (e) {
@@ -3491,6 +3555,7 @@
 
     loadDB();
     renderLoginStaffDropdown();
+    restoreExecSession();
     updateCloudIndicator();
     if (db.settings.webhookUrl && navigator.onLine) {
       pullFromCloudMaster(false);
