@@ -217,6 +217,22 @@
     }
     .toast-banner.err { background: #BE185D; }
   </style>
+  <link id="dynamicManifestLink" rel="manifest" href="manifest-executive.json">
+  <script>
+    (function () {
+      var pageParam = (new URLSearchParams(window.location.search).get('page') || '').toLowerCase();
+      var manifestMap = {
+        finance: 'manifest-finance.json',
+        operations: 'manifest-ops.json',
+        ops: 'manifest-ops.json',
+        marketing: 'manifest-marketing.json',
+        hr: 'manifest-hr.json'
+      };
+      if (manifestMap[pageParam]) {
+      document.getElementById('dynamicManifestLink').setAttribute('href', manifestMap[pageParam]);
+      }
+    })();
+  </script>
 </head>
 <body>
 
