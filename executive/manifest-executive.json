@@ -1,0 +1,16 @@
+{
+  "id": "./index.html",
+  "name": "Jiwara Executive Suites",
+  "short_name": "Jiwara Suites",
+  "description": "Portal Manajemen, Keuangan, Operasional, Marketing & HR Kopi Jiwara",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#0B2E23",
+  "theme_color": "#0B2E23",
+  "icons": [
+    { "src": "../assets/icon-exec-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "../assets/icon-exec-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any maskable" }
+  ]
+}
