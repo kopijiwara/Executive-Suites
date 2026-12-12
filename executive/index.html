@@ -33,12 +33,13 @@
     }
 
     * { box-sizing: border-box; }
-    body {
+    html, body {
       margin: 0;
       font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
       background: var(--bg-page);
       color: var(--text-main);
       min-height: 100vh;
+      overflow-x: hidden;
     }
     .hidden { display: none !important; }
     .no-scroll::-webkit-scrollbar { display: none; }
@@ -142,7 +143,7 @@
       margin-bottom: 14px;
     }
     .bento-grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; }
-    .bento-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 14px; margin-bottom: 14px; }
+    .bento-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 14px; margin-bottom: 14px; }
     .kpi-tile {
       background: #fff; border: 1px solid var(--border-glass);
       border-radius: 18px; padding: 14px 16px;
@@ -503,10 +504,42 @@
           saveDB();
         }
       } catch (e) {}
+      ensureDefaultTreasuryWallets(false);
       if (!dashCustomStart) dashCustomStart = todayISO();
       if (!dashCustomEnd) dashCustomEnd = todayISO();
       if (!finSettlementCustomStart) finSettlementCustomStart = todayISO();
       if (!finSettlementCustomEnd) finSettlementCustomEnd = todayISO();
+    }
+
+    function getDefaultTreasuryWallets() {
+      return [
+        { id: 'WLT-1', name: 'Kas Laci Outlet', accountType: 'Cash Outlet', initialBalance: 0, manualAdjustment: 0, note: 'Kas tunai operasional laci kasir', updatedAt: '' },
+        { id: 'WLT-2', name: 'Rekening Operasional Bank', accountType: 'Bank Account', initialBalance: 0, manualAdjustment: 0, note: 'Rekening BCA/Mandiri operasional & transfer', updatedAt: '' },
+        { id: 'WLT-3', name: 'Dompet QRIS & Online Food', accountType: 'E-Wallet / Settlement', initialBalance: 0, manualAdjustment: 0, note: 'Settlement QRIS, GoFood, GrabFood, ShopeeFood', updatedAt: '' },
+        { id: 'WLT-4', name: 'Brankas / Modal Utama', accountType: 'Vault / Capital', initialBalance: 0, manualAdjustment: 0, note: 'Dana cadangan & modal disetor', updatedAt: '' }
+      ];
+    }
+
+    function ensureDefaultTreasuryWallets(pushMissingToCloud = false) {
+      if (!Array.isArray(db.treasuryWallets)) db.treasuryWallets = [];
+      let deletedIds = [];
+      try {
+        deletedIds = JSON.parse(localStorage.getItem('jiwara_deleted_wallets_v1') || '[]');
+      } catch (e) {}
+
+      const defaults = getDefaultTreasuryWallets();
+      const existingIds = new Set(db.treasuryWallets.map(w => String(w.id || '').trim()));
+      const existingNames = new Set(db.treasuryWallets.map(w => String(w.name || '').trim().toLowerCase()));
+
+      defaults.forEach(defW => {
+        if (deletedIds.includes(defW.id)) return;
+        if (!existingIds.has(defW.id) && !existingNames.has(defW.name.toLowerCase())) {
+          db.treasuryWallets.push({ ...defW });
+          if (pushMissingToCloud) {
+            syncMasterEvent('UPSERT_TREASURY', defW);
+          }
+        }
+      });
     }
 
     // ==================== MANAJEMEN KUNCI SESI LOGIN (ANTI-LOGOUT SAAT REFRESH) ====================
@@ -728,21 +761,43 @@
 
     // ==================== CALCULATED FINANCIAL & ASSET METRICS ====================
     function computeTreasuryBalances() {
-      const paidTrxs = db.transactions.filter(t => t.status === 'PAID');
-      const cashPos = paidTrxs.filter(t => t.paymentMethod === 'Cash').reduce((s, t) => s + t.total, 0);
-      const qrisOnlinePos = paidTrxs.filter(t => ['QRIS', 'Online Food'].includes(t.paymentMethod)).reduce((s, t) => s + t.total, 0);
-      const bankPos = paidTrxs.filter(t => t.paymentMethod === 'Transfer').reduce((s, t) => s + t.total, 0);
-
-      const cfIn = db.cashflow.filter(c => c.type === 'IN').reduce((s, c) => s + c.amount, 0);
-      const cfOut = db.cashflow.filter(c => c.type === 'OUT').reduce((s, c) => s + c.amount, 0);
+      ensureDefaultTreasuryWallets(false);
+      const paidTrxs = (db.transactions || []).filter(t => String(t.status || 'PAID').toUpperCase() === 'PAID');
+      const cashflowList = db.cashflow || [];
 
       return db.treasuryWallets.map(w => {
-        let autoFlow = 0;
-        if (w.id === 'WLT-1') autoFlow = cashPos + cfIn - cfOut;
-        else if (w.id === 'WLT-2') autoFlow = bankPos;
-        else if (w.id === 'WLT-3') autoFlow = qrisOnlinePos;
+        const wNameLower = String(w.name || '').trim().toLowerCase();
+        const wTypeLower = String(w.accountType || '').trim().toLowerCase();
+        const isCashLaci = w.id === 'WLT-1' || wNameLower.includes('laci') || wTypeLower.includes('cash outlet');
+        const isBank     = w.id === 'WLT-2' || wNameLower.includes('bank') || wTypeLower.includes('bank');
+        const isQris     = w.id === 'WLT-3' || wNameLower.includes('qris') || wNameLower.includes('online') || wTypeLower.includes('e-wallet');
+
+        let posIn = 0;
+        paidTrxs.forEach(t => {
+          const explicitW = String(t.wallet || '').trim().toLowerCase();
+          const pm = String(t.paymentMethod || '').toLowerCase();
+          const amt = Number(t.total) || 0;
+          if (explicitW) {
+            if (explicitW === wNameLower) posIn += amt;
+          } else {
+            if (isCashLaci && (pm === 'cash' || pm === 'tunai')) posIn += amt;
+            else if (isQris && (pm.includes('qris') || pm.includes('online') || pm.includes('gofood') || pm.includes('grab') || pm.includes('shopee'))) posIn += amt;
+            else if (isBank && (pm.includes('transfer') || pm.includes('debit') || pm.includes('edc'))) posIn += amt;
+          }
+        });
+
+        let cfNet = 0;
+        cashflowList.forEach(c => {
+          const targetW = String(c.wallet || 'Kas Laci Outlet').trim().toLowerCase();
+          if (targetW === wNameLower) {
+            const amt = Number(c.amount) || 0;
+            cfNet += (c.type === 'OUT' ? -amt : amt);
+          }
+        });
+
+        const autoFlow = posIn + cfNet;
         const balance = (Number(w.initialBalance) || 0) + (Number(w.manualAdjustment) || 0) + autoFlow;
-        return { ...w, balance };
+        return { ...w, posIn, cfNet, autoFlow, balance };
       });
     }
 
@@ -2324,25 +2379,41 @@
       const totalTreasury = wallets.reduce((s, w) => s + w.balance, 0);
       box.innerHTML = `
         <div class="bento-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
             <div>
               <h3 style="margin:0;font-size:16px;">Multi-Rekening &amp; Dompet Kas (Treasury)</h3>
-              <div style="font-size:12px;color:var(--text-muted);">Pemisahan saldo realtime Kas Laci Outlet, Rekening Bank, Dompet QRIS/Online Food, dan Brankas Utama.</div>
+              <div style="font-size:12px;color:var(--text-muted);">Pemisahan saldo realtime Kas Laci Outlet (Tunai), Rekening Bank (Transfer), Dompet QRIS/Online Food, dan Brankas Utama.</div>
             </div>
-            <div style="text-align:right;">
-              <div style="font-size:10.5px;font-weight:800;color:var(--text-muted);">TOTAL LIKUIDITAS KAS</div>
-              <div style="font-size:19px;font-weight:900;color:#065F46;">${formatRp(totalTreasury)}</div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-soft btn-sm" onclick="openTransferTreasuryModal()">⇄ Transfer Antar Rekening</button>
+              <button type="button" class="btn btn-dark btn-sm" onclick="openWalletFormModal()">+ Tambah Rekening / Dompet</button>
+              <div style="text-align:right;padding-left:10px;border-left:1px solid var(--border-glass);">
+                <div style="font-size:10px;font-weight:800;color:var(--text-muted);">TOTAL LIKUIDITAS KAS</div>
+                <div style="font-size:19px;font-weight:900;color:${totalTreasury < 0 ? '#BE185D' : '#065F46'};">${formatRp(totalTreasury)}</div>
+              </div>
             </div>
           </div>
 
           <div class="bento-grid-4" style="margin-bottom:0;">
             ${wallets.map((w, idx) => `
-              <div class="kpi-tile ${idx === 0 ? 'dark' : idx === 1 ? 'yellow' : idx === 2 ? 'pink' : ''}">
-                <div class="kpi-label">${esc(w.accountType)}</div>
-                <div style="font-size:14px;font-weight:900;margin-top:2px;">${esc(w.name)}</div>
-                <div class="kpi-value">${formatRp(w.balance)}</div>
-                <div class="kpi-sub" style="margin-bottom:8px;">${esc(w.note)}</div>
-                <button class="btn btn-soft btn-sm" onclick="openAdjustWalletModal('${esc(w.id)}')">Atur Saldo / Settlement</button>
+              <div class="kpi-tile ${idx === 0 ? 'dark' : idx === 1 ? 'yellow' : idx === 2 ? 'pink' : ''}" style="display:flex;flex-direction:column;justify-content:space-between;">
+                <div>
+                  <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
+                    <span class="kpi-label">${esc(w.accountType || 'REKENING')}</span>
+                    <span style="font-size:10px;opacity:0.7;">${esc(w.id)}</span>
+                  </div>
+                  <div style="font-size:14.5px;font-weight:900;margin-top:2px;">${esc(w.name)}</div>
+                  <div class="kpi-value" style="${w.balance < 0 ? 'color:#DC2626;' : ''}">${formatRp(w.balance)}</div>
+                  <div class="kpi-sub" style="margin-bottom:4px;">${esc(w.note || '-')}</div>
+                  <div style="font-size:10.5px;opacity:0.78;margin-bottom:10px;">
+                    POS: ${formatRp(w.posIn || 0)} • Jurnal/Trf: ${formatRp(w.cfNet || 0)}
+                  </div>
+                </div>
+                <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                  <button type="button" class="btn btn-soft btn-sm" onclick="openWalletFormModal('${esc(w.id)}')">Atur Saldo / Edit</button>
+                  <button type="button" class="btn btn-yellow btn-sm" onclick="openTransferTreasuryModal('${esc(w.name)}')">Transfer</button>
+                  ${w.id !== 'WLT-1' ? `<button type="button" class="btn btn-danger btn-sm" onclick="deleteTreasuryWallet('${esc(w.id)}', '${esc(w.name)}')">Hapus</button>` : ''}
+                </div>
               </div>
             `).join('')}
           </div>
@@ -2351,38 +2422,185 @@
     }
 
     function openAdjustWalletModal(walletId) {
-      const w = db.treasuryWallets.find(x => x.id === walletId);
-      if (!w) return;
+      openWalletFormModal(walletId);
+    }
+
+    function openWalletFormModal(walletId = '') {
+      const existing = (db.treasuryWallets || []).find(w => w.id === walletId) || null;
+      const nextNum = (db.treasuryWallets || []).length + 1;
+      const newId = existing ? existing.id : ('WLT-' + nextNum + '-' + String(Date.now()).slice(-3));
+
       openModal(`
-        <h3 style="margin:0 0 10px;font-size:16px;">Sesuaikan Dompet: ${esc(w.name)}</h3>
+        <h3 style="margin:0 0 10px;font-size:16px;">${existing ? 'Edit Rekening / Dompet Kas' : 'Tambah Rekening / Dompet Kas Baru'}</h3>
         <div style="margin-bottom:9px;">
-          <label class="field-label">Saldo Awal / Modal Dasar (Rp)</label>
-          <input id="wltInitInp" type="number" class="styled-input" value="${w.initialBalance || 0}" />
+          <label class="field-label">Nama Rekening / Dompet</label>
+          <input id="wltNameInp" type="text" class="styled-input" value="${existing ? esc(existing.name) : ''}" placeholder="Contoh: BCA Operasional / GoPay Merchant / Brankas" />
         </div>
         <div style="margin-bottom:9px;">
-          <label class="field-label">Penyesuaian Manual / Pencairan (+ / - Rp)</label>
-          <input id="wltAdjInp" type="number" class="styled-input" value="${w.manualAdjustment || 0}" />
+          <label class="field-label">Tipe Akun</label>
+          <select id="wltTypeInp" class="styled-select">
+            <option value="Cash Outlet" ${existing && existing.accountType === 'Cash Outlet' ? 'selected' : ''}>Cash Outlet (Tunai Laci)</option>
+            <option value="Bank Account" ${!existing || existing.accountType === 'Bank Account' || existing.accountType === 'Bank Utama' ? 'selected' : ''}>Bank Account (Rekening Bank)</option>
+            <option value="E-Wallet / Settlement" ${existing && (existing.accountType === 'E-Wallet / Settlement' || existing.accountType === 'E-Wallet / Aggregator') ? 'selected' : ''}>E-Wallet / QRIS / Online Food</option>
+            <option value="Vault / Capital" ${existing && (existing.accountType === 'Vault / Capital' || existing.accountType === 'Brankas Utama') ? 'selected' : ''}>Vault / Brankas Modal</option>
+          </select>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:9px;">
+          <div>
+            <label class="field-label">Saldo Awal / Modal Dasar (Rp)</label>
+            <input id="wltInitInp" type="number" class="styled-input" value="${existing ? (Number(existing.initialBalance) || 0) : 0}" />
+          </div>
+          <div>
+            <label class="field-label">Penyesuaian Manual (+ / - Rp)</label>
+            <input id="wltAdjInp" type="number" class="styled-input" value="${existing ? (Number(existing.manualAdjustment) || 0) : 0}" />
+          </div>
         </div>
         <div style="margin-bottom:12px;">
           <label class="field-label">Keterangan</label>
-          <input id="wltNoteInp" type="text" class="styled-input" value="${esc(w.note || '')}" />
+          <input id="wltNoteInp" type="text" class="styled-input" value="${existing ? esc(existing.note || '') : ''}" placeholder="Nomor rekening / fungsi akun" />
         </div>
-        <button class="btn btn-yellow" style="width:100%;" onclick="saveWalletAdjustment('${esc(w.id)}')">Simpan Saldo Dompet</button>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn btn-soft" onclick="closeModal()">Batal</button>
+          <button type="button" class="btn btn-yellow" onclick="saveTreasuryWalletForm('${esc(newId)}')">Simpan Rekening</button>
+        </div>
       `);
     }
 
-    function saveWalletAdjustment(walletId) {
-      const w = db.treasuryWallets.find(x => x.id === walletId);
-      if (!w) return;
-      w.initialBalance = Number(document.getElementById('wltInitInp').value) || 0;
-      w.manualAdjustment = Number(document.getElementById('wltAdjInp').value) || 0;
-      w.note = document.getElementById('wltNoteInp').value.trim();
-      w.updatedAt = todayISO();
+    function saveTreasuryWalletForm(walletId) {
+      const name = document.getElementById('wltNameInp').value.trim();
+      if (!name) return showToast('Nama rekening / dompet wajib diisi!', true);
+
+      const payload = {
+        id: walletId,
+        name,
+        accountType: document.getElementById('wltTypeInp').value,
+        initialBalance: Number(document.getElementById('wltInitInp').value) || 0,
+        manualAdjustment: Number(document.getElementById('wltAdjInp').value) || 0,
+        note: document.getElementById('wltNoteInp').value.trim(),
+        updatedAt: todayISO()
+      };
+
+      if (!Array.isArray(db.treasuryWallets)) db.treasuryWallets = [];
+      const idx = db.treasuryWallets.findIndex(w => w.id === walletId);
+      if (idx !== -1) db.treasuryWallets[idx] = payload;
+      else db.treasuryWallets.push(payload);
+
       saveDB();
-      syncMasterEvent('UPSERT_TREASURY', w);
+      syncMasterEvent('UPSERT_TREASURY', payload);
       closeModal();
       renderWorkspace();
-      showToast('Saldo dompet kas diperbarui!');
+      showToast('Rekening / dompet kas berhasil disimpan!');
+    }
+
+    function deleteTreasuryWallet(walletId, walletName) {
+      if (walletId === 'WLT-1') return showToast('Kas Laci Outlet tidak dapat dihapus.', true);
+      if (!confirm('Hapus rekening "' + walletName + '" dari daftar dompet kas?')) return;
+      db.treasuryWallets = (db.treasuryWallets || []).filter(w => w.id !== walletId);
+      try {
+        const del = JSON.parse(localStorage.getItem('jiwara_deleted_wallets_v1') || '[]');
+        if (!del.includes(walletId)) {
+          del.push(walletId);
+          localStorage.setItem('jiwara_deleted_wallets_v1', JSON.stringify(del));
+        }
+      } catch (e) {}
+      saveDB();
+      syncMasterEvent('DELETE_TREASURY', { id: walletId });
+      renderWorkspace();
+      showToast('Rekening "' + walletName + '" dihapus.');
+    }
+
+    function openTransferTreasuryModal(defaultFrom = '') {
+      const wallets = computeTreasuryBalances();
+      if (wallets.length < 2) {
+        return showToast('Minimal harus ada 2 rekening/dompet aktif untuk transfer antar dompet.', true);
+      }
+
+      const fromOptionsHtml = wallets.map(w =>
+        `<option value="${esc(w.name)}" ${w.name === defaultFrom ? 'selected' : ''}>${esc(w.name)} (${formatRp(w.balance)})</option>`
+      ).join('');
+
+      const toOptionsHtml = wallets.map((w, idx) =>
+        `<option value="${esc(w.name)}" ${(!defaultFrom && idx === 1) || (defaultFrom && w.name !== defaultFrom && idx === 0) ? 'selected' : ''}>${esc(w.name)} (${formatRp(w.balance)})</option>`
+      ).join('');
+
+      openModal(`
+        <h3 style="margin:0 0 8px;font-size:16px;">⇄ Transfer Antar Rekening / Dompet</h3>
+        <p style="margin:0 0 12px;font-size:12px;color:var(--text-muted);">Mutasi transfer otomatis tercatat di Buku Besar Arus Kas agar saldo masing-masing rekening &amp; total likuiditas tetap seimbang.</p>
+        <div style="margin-bottom:9px;">
+          <label class="field-label">Dari Rekening / Dompet Asal</label>
+          <select id="trfFromWallet" class="styled-select">${fromOptionsHtml}</select>
+        </div>
+        <div style="margin-bottom:9px;">
+          <label class="field-label">Ke Rekening / Dompet Tujuan</label>
+          <select id="trfToWallet" class="styled-select">${toOptionsHtml}</select>
+        </div>
+        <div style="margin-bottom:9px;">
+          <label class="field-label">Nominal Transfer (Rp)</label>
+          <input id="trfAmountInput" type="number" min="1" class="styled-input" placeholder="Masukkan nominal transfer..." />
+        </div>
+        <div style="margin-bottom:12px;">
+          <label class="field-label">Catatan / Keterangan</label>
+          <input id="trfNoteInput" type="text" class="styled-input" placeholder="Contoh: Setoran tunai laci ke Bank / Pencairan QRIS" />
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn btn-soft" onclick="closeModal()">Batal</button>
+          <button type="button" class="btn btn-yellow" onclick="submitTransferTreasury()">Proses Transfer</button>
+        </div>
+      `);
+    }
+
+    function submitTransferTreasury() {
+      const fromWallet = document.getElementById('trfFromWallet').value;
+      const toWallet   = document.getElementById('trfToWallet').value;
+      const amount     = Number(document.getElementById('trfAmountInput').value) || 0;
+      const note       = document.getElementById('trfNoteInput').value.trim();
+
+      if (fromWallet === toWallet) return showToast('Rekening asal dan rekening tujuan tidak boleh sama!', true);
+      if (amount <= 0) return showToast('Nominal transfer harus lebih dari Rp 0!', true);
+
+      const dateStr = todayISO();
+      const timeStr = nowTimeStr();
+      const picName = (currentUser && currentUser.name) ? currentUser.name : 'Finance';
+      const refCode = 'TRF-' + String(Date.now()).slice(-6);
+      const outId   = refCode + '-OUT';
+      const inId    = refCode + '-IN';
+
+      if (!Array.isArray(db.cashflow)) db.cashflow = [];
+      db.cashflow.unshift(
+        {
+          id: inId,
+          date: dateStr,
+          time: timeStr,
+          type: 'IN',
+          category: 'Transfer Antar Rekening',
+          amount,
+          note: `Transfer dari ${fromWallet}${note ? ' (' + note + ')' : ''}`,
+          pic: picName,
+          wallet: toWallet
+        },
+        {
+          id: outId,
+          date: dateStr,
+          time: timeStr,
+          type: 'OUT',
+          category: 'Transfer Antar Rekening',
+          amount,
+          note: `Transfer ke ${toWallet}${note ? ' (' + note + ')' : ''}`,
+          pic: picName,
+          wallet: fromWallet
+        }
+      );
+
+      saveDB();
+      syncMasterEvent('TRANSFER_TREASURY', {
+        outId, inId, refNo: refCode,
+        date: dateStr, time: timeStr,
+        fromWallet, toWallet, amount, note, pic: picName
+      });
+
+      closeModal();
+      renderWorkspace();
+      showToast(`Transfer ${formatRp(amount)} dari ${fromWallet} ke ${toWallet} berhasil dicatat!`);
     }
 
     function renderFinLedger(box) {
@@ -3535,6 +3753,7 @@
           if (Array.isArray(json.auditLogs)) db.auditLogs = json.auditLogs;
           if (Array.isArray(json.brandSettlements)) db.brandSettlements = json.brandSettlements;
           if (Array.isArray(json.treasuryWallets) && json.treasuryWallets.length > 0) db.treasuryWallets = json.treasuryWallets;
+          ensureDefaultTreasuryWallets(true);
           if (Array.isArray(json.debtReceivables)) db.debtReceivables = json.debtReceivables;
           if (Array.isArray(json.fixedAssets)) db.fixedAssets = json.fixedAssets;
           if (Array.isArray(json.marketingItems)) db.marketingItems = json.marketingItems;
