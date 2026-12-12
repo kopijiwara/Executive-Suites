@@ -609,6 +609,12 @@
       attendance: [],
       closingHistory: [],
       auditLogs: [],
+      treasuryWallets: [
+        { id: 'WLT-1', name: 'Kas Laci Outlet', accountType: 'Cash Outlet' },
+        { id: 'WLT-2', name: 'Rekening Operasional Bank', accountType: 'Bank Account' },
+        { id: 'WLT-3', name: 'Dompet QRIS & Online Food', accountType: 'E-Wallet / Settlement' },
+        { id: 'WLT-4', name: 'Brankas / Modal Utama', accountType: 'Vault / Capital' }
+      ],
       offlineQueue: []
     };
 
@@ -1852,6 +1858,18 @@
       showPostPaymentSuccessModal(trx);
     }
 
+    function resolveWalletByPaymentMethod(paymentMethod) {
+      const pm = String(paymentMethod || '').trim().toLowerCase();
+      if (pm === 'cash' || pm === 'tunai') return 'Kas Laci Outlet';
+      if (pm.includes('qris') || pm.includes('online') || pm.includes('gofood') || pm.includes('grab') || pm.includes('shopee')) {
+        return 'Dompet QRIS & Online Food';
+      }
+      if (pm.includes('transfer') || pm.includes('debit') || pm.includes('edc')) {
+        return 'Rekening Operasional Bank';
+      }
+      return 'Kas Laci Outlet';
+    }
+
     function recordPaidTransaction(items, subtotal, discount, total, paymentMethod, tableCust, rawCrmName = '', cashReceived = 0, changeAmount = 0) {
       const cleanPhone = normalizePhoneStr(posCustomerPhone);
       const trx = {
@@ -1868,6 +1886,7 @@
         promoCode: posPromoCode || '-',
         total,
         paymentMethod,
+        wallet: resolveWalletByPaymentMethod(paymentMethod),
         cashReceived: paymentMethod === 'Cash' ? (Number(cashReceived) || total) : total,
         changeAmount: paymentMethod === 'Cash' ? (Number(changeAmount) || 0) : 0,
         status: 'PAID',
@@ -2199,7 +2218,20 @@
       `;
     }
 
+    function togglePosTargetWalletField() {
+      const cat = document.getElementById('cfCatInp')?.value || '';
+      const wrap = document.getElementById('cfTargetWalletWrap');
+      if (wrap) {
+        wrap.style.display = (cat === 'Setoran ke Owner / Finance') ? 'block' : 'none';
+      }
+    }
+
     function openDrawerCashflowModal() {
+      const nonLaciWallets = (db.treasuryWallets || []).filter(w => String(w.name || '').toLowerCase() !== 'kas laci outlet');
+      const targetWalletOpts = nonLaciWallets.length > 0
+        ? nonLaciWallets.map(w => `<option value="${esc(w.name)}">${esc(w.name)}</option>`).join('')
+        : `<option value="Rekening Operasional Bank">Rekening Operasional Bank</option><option value="Brankas / Modal Utama">Brankas / Modal Utama</option>`;
+
       openModal(`
         <h3 style="margin:0 0 12px;font-size:16px;">Catat Mutasi Kas Laci</h3>
         <div style="margin-bottom:9px;">
@@ -2211,12 +2243,18 @@
         </div>
         <div style="margin-bottom:9px;">
           <label class="field-label">Kategori</label>
-          <select id="cfCatInp" class="styled-select">
+          <select id="cfCatInp" class="styled-select" onchange="togglePosTargetWalletField()">
             <option value="Biaya Operasional">Biaya Operasional (Gas/Galon/Es)</option>
             <option value="Belanja Bahan Baku">Belanja Bahan Baku</option>
             <option value="Gaji Harian / Casual">Gaji Harian / Casual</option>
             <option value="Setoran ke Owner / Finance">Setoran ke Owner / Finance</option>
             <option value="Tambah Modal Laci">Tambah Modal Laci</option>
+          </select>
+        </div>
+        <div id="cfTargetWalletWrap" style="margin-bottom:9px;display:none;">
+          <label class="field-label">Rekening / Dompet Tujuan Setoran</label>
+          <select id="cfTargetWalletInp" class="styled-select">
+            ${targetWalletOpts}
           </select>
         </div>
         <div style="margin-bottom:9px;">
@@ -2237,11 +2275,64 @@
       const amount = Number(document.getElementById('cfAmtInp').value) || 0;
       const note = document.getElementById('cfNoteInp').value.trim();
       if (amount <= 0 || !note) return showToast('Lengkapi nominal dan keterangan!', true);
+
+      const dateStr = todayISO();
+      const timeStr = nowTimeStr();
+      const shiftId = getActiveShiftId();
+
+      if (type === 'OUT' && category === 'Setoran ke Owner / Finance') {
+        const toWallet = document.getElementById('cfTargetWalletInp')?.value || 'Rekening Operasional Bank';
+        const refCode = 'TRF-' + String(Date.now()).slice(-6);
+        const outId = refCode + '-OUT';
+        const inId = refCode + '-IN';
+
+        db.cashflow.unshift(
+          {
+            id: inId,
+            shiftId,
+            date: dateStr,
+            time: timeStr,
+            type: 'IN',
+            category: 'Transfer Antar Rekening',
+            amount,
+            note: `Setoran dari Kas Laci Outlet (${note})`,
+            pic: currentUser.name,
+            wallet: toWallet
+          },
+          {
+            id: outId,
+            shiftId,
+            date: dateStr,
+            time: timeStr,
+            type: 'OUT',
+            category: 'Setoran ke Owner / Finance',
+            amount,
+            note: `Setor ke ${toWallet} (${note})`,
+            pic: currentUser.name,
+            wallet: 'Kas Laci Outlet'
+          }
+        );
+        saveDB();
+        syncMasterEvent('TRANSFER_TREASURY', {
+          outId, inId, refNo: refCode,
+          date: dateStr, time: timeStr,
+          fromWallet: 'Kas Laci Outlet',
+          toWallet,
+          amount,
+          note,
+          pic: currentUser.name
+        });
+        closeModal();
+        renderWorkspace();
+        showToast(`Setoran ke ${toWallet} berhasil dicatat & disinkronkan!`);
+        return;
+      }
+
       const cf = {
         id: 'CF-' + Date.now().toString().slice(-6),
-        shiftId: getActiveShiftId(),
-        date: todayISO(),
-        time: nowTimeStr(),
+        shiftId,
+        date: dateStr,
+        time: timeStr,
         type,
         category,
         amount,
@@ -3387,6 +3478,7 @@
           if (Array.isArray(json.attendance)) db.attendance = json.attendance;
           if (Array.isArray(json.closingHistory)) db.closingHistory = json.closingHistory;
           if (Array.isArray(json.auditLogs)) db.auditLogs = json.auditLogs;
+          if (Array.isArray(json.treasuryWallets) && json.treasuryWallets.length > 0) db.treasuryWallets = json.treasuryWallets;
 
           if (Array.isArray(json.openOrders)) {
             const now = Date.now();
