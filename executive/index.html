@@ -3891,6 +3891,14 @@
       showToast('Logo outlet dikembalikan ke default.');
     }
 
+    function resetOutletLogoOnly() {
+      db.settings.logoDataUrl = '';
+      saveDB();
+      const previewEl = document.getElementById('execLogoPreview');
+      if (previewEl) previewEl.src = DEFAULT_OUTLET_LOGO_URL;
+      showToast('Logo outlet dikembalikan ke default.');
+    }
+
     function saveSysOutletProfile() {
       db.settings.outletName = document.getElementById('sysOutletName').value.trim() || 'KOPI JIWARA';
       db.settings.outletAddress = document.getElementById('sysOutletAddr').value.trim();
