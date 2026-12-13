@@ -614,7 +614,6 @@
       treasuryWallets: [
         { id: 'WLT-1', name: 'Kas Laci Outlet', accountType: 'Cash Outlet' },
         { id: 'WLT-2', name: 'Rekening Operasional Bank', accountType: 'Bank Account' },
-        { id: 'WLT-3', name: 'Dompet QRIS & Online Food', accountType: 'E-Wallet / Settlement' },
         { id: 'WLT-4', name: 'Brankas / Modal Utama', accountType: 'Vault / Capital' }
       ],
       offlineQueue: []
@@ -1403,9 +1402,12 @@
               recentlyClosedOpenOrderIds[oo.id] = Date.now();
               db.openOrders = db.openOrders.filter(o => o.id !== oo.id);
               activeOpenOrderId = null;
+              saveDB();
+              syncMasterEvent('OPEN_ORDER_DELETED', { id: oo.id });
+            } else {
+              saveDB();
+              syncMasterEvent('OPEN_ORDER_UPSERT', oo);
             }
-            saveDB();
-            syncOpenOrdersSnapshot();
           }
           renderWorkspace();
         }
@@ -1415,10 +1417,11 @@
     function resetCurrentCart() {
       if (activeOpenOrderId && posCart.some(i => i.isSavedOpenItem)) {
         openVoidAuthorizationModal(activeOpenOrderId, `Batal Seluruh Order (${posTableCustomer || activeOpenOrderId})`, () => {
-          recentlyClosedOpenOrderIds[activeOpenOrderId] = Date.now();
-          db.openOrders = db.openOrders.filter(o => o.id !== activeOpenOrderId);
+          const deletedOrderId = activeOpenOrderId;
+          recentlyClosedOpenOrderIds[deletedOrderId] = Date.now();
+          db.openOrders = db.openOrders.filter(o => o.id !== deletedOrderId);
           saveDB();
-          syncOpenOrdersSnapshot();
+          syncMasterEvent('OPEN_ORDER_DELETED', { id: deletedOrderId });
           clearCartFieldsOnly();
           renderWorkspace();
         });
@@ -1441,7 +1444,7 @@
             clearCartFieldsOnly();
           }
           saveDB();
-          syncOpenOrdersSnapshot();
+          syncMasterEvent('OPEN_ORDER_DELETED', { id: o.id });
           renderWorkspace();
           showToast(`Order ${o.tableOrCustomer || o.id} berhasil dibatalkan!`);
         }
@@ -1487,6 +1490,7 @@
         savedQty: it.qty
       }));
       const total = committedItems.reduce((s, i) => s + i.price * i.qty, 0);
+      let targetOrder = null;
       if (activeOpenOrderId) {
         const idx = db.openOrders.findIndex(o => o.id === activeOpenOrderId);
         if (idx !== -1) {
@@ -1498,9 +1502,10 @@
             total,
             items: committedItems
           };
+          targetOrder = db.openOrders[idx];
         }
       } else {
-        const newOrder = {
+        targetOrder = {
           id: 'ORD-' + Date.now().toString().slice(-6),
           date: todayISO(),
           time: nowTimeStr(),
@@ -1511,10 +1516,10 @@
           total,
           items: committedItems
         };
-        db.openOrders.unshift(newOrder);
+        db.openOrders.unshift(targetOrder);
       }
       saveDB();
-      syncOpenOrdersSnapshot();
+      if (targetOrder) syncMasterEvent('OPEN_ORDER_UPSERT', targetOrder);
       clearCartFieldsOnly();
       renderWorkspace();
       showToast('Order disimpan ke daftar Order Aktif!');
@@ -1699,6 +1704,12 @@
       const changeAmt = payMethod === 'Cash' ? Math.max(0, cashRec - splitTotal) : 0;
 
       const baseCustomerName = posTableCustomer || 'Meja';
+      const remainingPreview = posCart.filter(c => {
+        const sp = splitItems.find(s => s.id === c.id);
+        return (c.qty - (sp ? sp.qty : 0)) > 0;
+      });
+      const closedOrderId = (remainingPreview.length === 0 && activeOpenOrderId) ? activeOpenOrderId : '';
+
       const trx = recordPaidTransaction(
         splitItems,
         splitTotal,
@@ -1708,10 +1719,10 @@
         `${baseCustomerName} (Split)`,
         baseCustomerName,
         cashRec,
-        changeAmt
+        changeAmt,
+        closedOrderId
       );
 
-      // Kurangi item yang sudah dibayar dari posCart
       splitItems.forEach(sp => {
         const target = posCart.find(c => c.id === sp.id);
         if (target) {
@@ -1723,7 +1734,6 @@
         .filter(c => c.qty > 0)
         .map(it => ({ ...it, isSavedOpenItem: true, savedQty: it.qty }));
 
-      // Barang yang tidak dipilih otomatis masuk / tetap sebagai Order Aktif
       if (remainingItems.length === 0) {
         if (activeOpenOrderId) {
           recentlyClosedOpenOrderIds[activeOpenOrderId] = Date.now();
@@ -1731,6 +1741,7 @@
         }
       } else {
         const remTotal = remainingItems.reduce((s, x) => s + x.price * x.qty, 0);
+        let upsertedOrder = null;
         if (activeOpenOrderId) {
           const oo = db.openOrders.find(o => o.id === activeOpenOrderId);
           if (oo) {
@@ -1738,9 +1749,10 @@
             oo.total = remTotal;
             oo.tableOrCustomer = posTableCustomer || oo.tableOrCustomer;
             oo.customerPhone = normalizePhoneStr(posCustomerPhone) || oo.customerPhone;
+            upsertedOrder = oo;
           }
         } else {
-          db.openOrders.unshift({
+          upsertedOrder = {
             id: 'ORD-' + Date.now().toString().slice(-6),
             date: todayISO(),
             time: nowTimeStr(),
@@ -1750,11 +1762,12 @@
             cashier: currentUser.name,
             total: remTotal,
             items: remainingItems
-          });
+          };
+          db.openOrders.unshift(upsertedOrder);
         }
+        if (upsertedOrder) syncMasterEvent('OPEN_ORDER_UPSERT', upsertedOrder);
       }
 
-      syncOpenOrdersSnapshot();
       clearCartFieldsOnly();
       saveDB();
       closeModal();
@@ -1845,13 +1858,15 @@
         posTableCustomer || posOrderType,
         posTableCustomer,
         cashRec,
-        changeAmt
+        changeAmt,
+        activeOpenOrderId || ''
       );
 
       if (activeOpenOrderId) {
         recentlyClosedOpenOrderIds[activeOpenOrderId] = Date.now();
         db.openOrders = db.openOrders.filter(o => o.id !== activeOpenOrderId);
-        syncOpenOrdersSnapshot();
+      }
+        
       }
 
       saveDB();
@@ -1874,11 +1889,12 @@
       return 'Kas Laci Outlet';
     }
 
-    function recordPaidTransaction(items, subtotal, discount, total, paymentMethod, tableCust, rawCrmName = '', cashReceived = 0, changeAmount = 0) {
+    function recordPaidTransaction(items, subtotal, discount, total, paymentMethod, tableCust, rawCrmName = '', cashReceived = 0, changeAmount = 0, fromOrderId = '') {
       const cleanPhone = normalizePhoneStr(posCustomerPhone);
       const trx = {
         id: 'TRX-' + Date.now().toString().slice(-7),
-        shiftId: getActiveShiftId(),
+        fromOrderId: fromOrderId || '',
+        shiftId: getActiveShiftId(),,
         date: todayISO(),
         time: nowTimeStr(),
         orderType: posOrderType,
@@ -1904,8 +1920,7 @@
         const prod = db.products.find(p => p.id === it.id || p.sku === it.sku);
         if (prod) {
           prod.stock = Math.max(0, (Number(prod.stock) || 0) - it.qty);
-          syncMasterEvent('UPSERT_PRODUCT', prod);
-
+          
           const recipeList = Array.isArray(it.recipe) && it.recipe.length > 0 ? it.recipe : (prod.recipe || []);
           recipeList.forEach(r => {
             const inv = db.inventory.find(i => i.code === r.code || i.name === r.name);
@@ -1925,7 +1940,7 @@
       Object.values(aggregatedUsage).forEach(({ inv, totalUsed, menuNotes }) => {
         inv.stock = Math.max(0, Number(((Number(inv.stock) || 0) - totalUsed).toFixed(3)));
         inv.lastOpname = trx.date;
-        syncMasterEvent('UPSERT_INVENTORY', inv);
+        
 
         const logId = `LOG-OUT-${trx.id}-${inv.code || inv.name.replace(/\s+/g, '_')}`;
         if (Array.isArray(db.stockLogs) && !db.stockLogs.some(l => l.id === logId)) {
@@ -2214,7 +2229,7 @@
           const prod = db.products.find(p => p.id === it.id || p.sku === it.sku);
           if (prod) {
             prod.stock = (Number(prod.stock) || 0) + (Number(it.qty) || 0);
-            syncMasterEvent('UPSERT_PRODUCT', prod);
+            
 
             const recipeList = Array.isArray(it.recipe) && it.recipe.length > 0 ? it.recipe : (prod.recipe || []);
             recipeList.forEach(r => {
@@ -2235,7 +2250,7 @@
         Object.values(aggregatedRestore).forEach(({ inv, totalRestore, menuNotes }) => {
           inv.stock = Number(((Number(inv.stock) || 0) + totalRestore).toFixed(3));
           inv.lastOpname = cancelDate;
-          syncMasterEvent('UPSERT_INVENTORY', inv);
+          
 
           const voidLogId = `LOG-VOID-${trx.id}-${inv.code || inv.name.replace(/\s+/g, '_')}`;
           if (Array.isArray(db.stockLogs) && !db.stockLogs.some(l => l.id === voidLogId)) {
@@ -3566,8 +3581,20 @@
           if (Array.isArray(json.staff) && json.staff.length > 0) db.staff = json.staff;
           if (Array.isArray(json.promos)) db.promos = json.promos;
           if (Array.isArray(json.customers)) db.customers = json.customers;
-          if (Array.isArray(json.transactions)) db.transactions = json.transactions;
-          if (Array.isArray(json.cashflow)) db.cashflow = json.cashflow;
+          if (Array.isArray(json.transactions)) {
+            db.transactions = json.transactions.map(t => ({
+              ...t,
+              wallet: (!t.wallet || t.wallet === 'Dompet QRIS & Online Food')
+                ? resolveWalletByPaymentMethod(t.paymentMethod)
+                : t.wallet
+            }));
+          }
+          if (Array.isArray(json.cashflow)) {
+            db.cashflow = json.cashflow.map(c => ({
+              ...c,
+              wallet: c.wallet || 'Kas Laci Outlet'
+            }));
+          }
           if (Array.isArray(json.attendance)) db.attendance = json.attendance;
           if (Array.isArray(json.closingHistory)) db.closingHistory = json.closingHistory;
           if (Array.isArray(json.auditLogs)) db.auditLogs = json.auditLogs;
