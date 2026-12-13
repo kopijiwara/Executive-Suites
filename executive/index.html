@@ -354,7 +354,8 @@
         outletSocial: '@kopijiwara',
         receiptFooter: 'Terima kasih telah singgah di Kopi Jiwara!',
         webhookUrl: '',
-        logoDataUrl: ''
+        logoDataUrl: '',
+        initialCapitalSetupDone: false
       },
       brands: ['Kopi Jiwara', 'Ayam Jiwara', 'Jovangels', 'Jihyo Dimsum', '48 Space'],
       brandConfig: {
@@ -2524,6 +2525,7 @@
     function renderFinTreasury(box) {
       const wallets = computeTreasuryBalances();
       const totalTreasury = wallets.filter(w => !w.isMonitorOnly).reduce((s, w) => s + w.balance, 0);
+      const isInitDone = Boolean(db.settings && db.settings.initialCapitalSetupDone);
       box.innerHTML = `
         <div class="bento-card">
           <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
@@ -2532,6 +2534,7 @@
               <div style="font-size:12px;color:var(--text-muted);">Pemisahan saldo realtime Kas Laci Outlet (Tunai), Rekening Operasional Bank (Direct Non-Tunai), Sub-Ledger Monitor QRIS/Online Food, dan Brankas Utama.</div>
             </div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="btn ${isInitDone ? 'btn-soft' : 'btn-yellow'} btn-sm" onclick="openInitialCapitalModal()">${isInitDone ? '✎ Modal / Saldo Awal' : '⚡ Setup Modal & Saldo Awal'}</button>
               <button type="button" class="btn btn-soft btn-sm" onclick="openTransferTreasuryModal()">⇄ Transfer Antar Rekening</button>
               <button type="button" class="btn btn-dark btn-sm" onclick="openWalletFormModal()">+ Tambah Rekening / Dompet</button>
               <div style="text-align:right;padding-left:10px;border-left:1px solid var(--border-glass);">
@@ -2552,7 +2555,7 @@
                   <div style="font-size:14.5px;font-weight:900;margin-top:2px;">${esc(w.name)}</div>
                   <div class="kpi-value" style="${w.balance < 0 ? 'color:#DC2626;' : ''}">${formatRp(w.balance)}</div>
                   <div class="kpi-sub" style="margin-bottom:4px;">${esc(w.note || '-')}</div>
-                  <div style="font-size:10.5px;opacity:0.82;margin-bottom:10px;">
+                  <div style="font-size:10.5px;opacity:0.78;margin-bottom:10px;">
                     ${w.isMonitorOnly
                       ? `Rekonsiliasi Non-Tunai: ${formatRp(w.posIn || 0)} (Dana masuk Bank)`
                       : `POS: ${formatRp(w.posIn || 0)} • Jurnal/Trf: ${formatRp(w.cfNet || 0)}`}
@@ -2570,6 +2573,80 @@
       `;
     }
 
+    function openAdjustWalletModal(walletId) {
+      openWalletFormModal(walletId);
+    }
+
+    function openInitialCapitalModal() {
+      ensureDefaultTreasuryWallets(false);
+      const realWallets = (db.treasuryWallets || []).filter(w => {
+        const nm = String(w.name || '').toLowerCase();
+        const tp = String(w.accountType || '').toLowerCase();
+        return !(w.id === 'WLT-3' || nm.includes('qris') || nm.includes('online') || tp.includes('e-wallet'));
+      });
+      const totalInit = realWallets.reduce((s, w) => s + (Number(w.initialBalance) || 0), 0);
+      openModal(`
+        <h3 style="margin:0 0 6px;font-size:16px;">⚡ Pengaturan Modal &amp; Saldo Awal Multi-Rekening</h3>
+        <p style="margin:0 0 12px;font-size:12px;color:var(--text-muted);">Tetapkan <strong>Saldo Awal (Modal Dasar)</strong> pada masing-masing rekening/dompet riil (Kas Laci, Bank Operasional, Brankas Utama). Nilai ini bersifat permanen di Master Treasury dan tidak terhitung sebagai omzet penjualan harian.</p>
+        <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:12px;">
+          ${realWallets.map((w, idx) => `
+            <div style="background:#F8FAF9;border:1px solid var(--border-glass);border-radius:14px;padding:10px 12px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+                <strong style="font-size:13px;">${esc(w.name)}</strong>
+                <span style="font-size:10.5px;color:var(--text-muted);">${esc(w.accountType || 'Rekening')}</span>
+              </div>
+              <label class="field-label">Saldo Awal / Modal Dasar (Rp)</label>
+              <input id="initCapInp_${idx}" data-wallet-id="${esc(w.id)}" type="number" class="styled-input" value="${Number(w.initialBalance) || 0}" oninput="recalcInitialCapitalTotal()" />
+            </div>
+          `).join('')}
+        </div>
+        <div style="background:var(--green-soft);border-radius:12px;padding:10px 12px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;">
+          <span style="font-size:12px;font-weight:800;">Total Modal &amp; Saldo Awal:</span>
+          <strong id="initCapTotalPreview" style="font-size:16px;color:var(--green-deep);">${formatRp(totalInit)}</strong>
+        </div>
+        <div style="display:flex;justify-content:flex-end;gap:8px;">
+          <button type="button" class="btn btn-soft" onclick="closeModal()">Batal</button>
+          <button type="button" class="btn btn-yellow" onclick="saveInitialCapitalModal()">Simpan &amp; Kunci Modal Awal</button>
+        </div>
+      `);
+    }
+
+    function recalcInitialCapitalTotal() {
+      let sum = 0;
+      document.querySelectorAll('[id^="initCapInp_"]').forEach(inp => {
+        sum += Number(inp.value) || 0;
+      });
+      const el = document.getElementById('initCapTotalPreview');
+      if (el) el.textContent = formatRp(sum);
+    }
+
+    function saveInitialCapitalModal() {
+      const inputs = document.querySelectorAll('[id^="initCapInp_"]');
+      inputs.forEach(inp => {
+        const wId = inp.getAttribute('data-wallet-id');
+        const val = Number(inp.value) || 0;
+        const w = (db.treasuryWallets || []).find(x => x.id === wId);
+        if (w) {
+          w.initialBalance = val;
+          w.updatedAt = todayISO();
+          syncMasterEvent('UPSERT_TREASURY', w);
+        }
+      });
+      db.settings.initialCapitalSetupDone = true;
+      saveDB();
+      syncMasterEvent('OUTLET_PROFILE_UPDATED', {
+        outletName: db.settings.outletName,
+        outletAddress: db.settings.outletAddress,
+        outletPhone: db.settings.outletPhone,
+        outletSocial: db.settings.outletSocial,
+        receiptFooter: db.settings.receiptFooter,
+        logoDataUrl: db.settings.logoDataUrl || '',
+        initialCapitalSetupDone: true
+      });
+      closeModal();
+      renderWorkspace();
+      showToast('Modal & Saldo Awal Multi-Rekening berhasil disimpan!');
+    }
     function openAdjustWalletModal(walletId) {
       openWalletFormModal(walletId);
     }
@@ -3802,14 +3879,15 @@
       showToast('Logo outlet dikembalikan ke default.');
     }
 
-    function saveSysOutletProfile() {
-      db.settings.outletName = document.getElementById('sysOutletName').value.trim() || 'KOPI JIWARA';
-      db.settings.outletAddress = document.getElementById('sysOutletAddr').value.trim();
-      db.settings.outletPhone = document.getElementById('sysOutletPhone').value.trim();
-      db.settings.outletSocial = document.getElementById('sysOutletSocial').value.trim();
-      db.settings.receiptFooter = document.getElementById('sysOutletFooter').value.trim();
-      saveDB();
-      syncMasterEvent('OUTLET_PROFILE_UPDATED', {
+    syncMasterEvent('OUTLET_PROFILE_UPDATED', {
+        outletName: db.settings.outletName,
+        outletAddress: db.settings.outletAddress,
+        outletPhone: db.settings.outletPhone,
+        outletSocial: db.settings.outletSocial,
+        receiptFooter: db.settings.receiptFooter,
+        logoDataUrl: db.settings.logoDataUrl || '',
+        initialCapitalSetupDone: Boolean(db.settings.initialCapitalSetupDone)
+      });
         outletName: db.settings.outletName,
         outletAddress: db.settings.outletAddress,
         outletPhone: db.settings.outletPhone,
@@ -3878,9 +3956,16 @@
     async function pullFromCloudMaster(manual = false) {
       const url = (db.settings.webhookUrl || '').trim();
       if (!url || !navigator.onLine) {
-        updateCloudIndicator(false);
-        return;
-      }
+        if (json && json.status === 'ok') {
+          if (json.outletProfile) {
+            const localInitDone = Boolean(db.settings.initialCapitalSetupDone);
+            db.settings = {
+              ...db.settings,
+              ...json.outletProfile,
+              webhookUrl: url,
+              initialCapitalSetupDone: Boolean(json.outletProfile.initialCapitalSetupDone) || localInitDone
+            };
+          }
       try {
         updateCloudIndicator(true);
         const res = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now());
