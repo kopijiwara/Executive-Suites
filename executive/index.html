@@ -608,16 +608,28 @@
     }
 
     // ==================== RBAC: PEMETAAN 6 ROLE EXECUTIVE SUITES ====================
-    function resolveExecRole(staffObj) {
-      if (!staffObj) return 'None';
-      const explicit = String(staffObj.execRole || '').trim();
-      if (explicit && explicit !== 'None') return explicit;
-      const r = String(staffObj.role || '').toLowerCase();
-      if (r.includes('super') || r.includes('owner')) return 'Super Admin / Owner';
-      if (r.includes('ceo')) return 'CEO';
-      if (r.includes('manager')) return 'Operation';
-      return 'None';
-    }
+    function resolveExecRole(staff) {
+  if (!staff) return 'None';
+  const rawExec = String(staff.execRole || '').trim();
+  const execLower = rawExec.toLowerCase();
+
+  // 1. Cek nilai eksplisit dari kolom Role_Executive
+  if (execLower && execLower !== 'none' && execLower !== '-') {
+    if (execLower.includes('owner') || execLower.includes('super')) return 'Super Admin / Owner';
+    if (execLower === 'ceo') return 'CEO';
+    if (execLower.includes('operat') || execLower === 'ops') return 'Operation';
+    if (execLower.includes('financ') || execLower === 'keuangan') return 'Finance';
+    if (execLower.includes('market')) return 'Marketing';
+    if (execLower.includes('human') || execLower === 'hr' || execLower === 'hrd') return 'Human Resource';
+  }
+
+  // 2. Fallback otomatis dari kolom Jabatan (staff.role) jika Role_Executive kosong
+  const roleLower = String(staff.role || '').trim().toLowerCase();
+  if (roleLower.includes('owner') || roleLower.includes('super')) return 'Super Admin / Owner';
+  if (roleLower.includes('ceo') || roleLower.includes('direktur')) return 'CEO';
+
+  return 'None';
+}
     function canAccessExecutivePortal(staffObj) {
       return resolveExecRole(staffObj) !== 'None' && staffObj.active !== false;
     }
@@ -3954,73 +3966,69 @@
     }
 
     async function pullFromCloudMaster(manual = false) {
-      const url = (db.settings.webhookUrl || '').trim();
-      if (!url || !navigator.onLine) {
-        if (json && json.status === 'ok') {
-          if (json.outletProfile) {
-            const localInitDone = Boolean(db.settings.initialCapitalSetupDone);
-            db.settings = {
-              ...db.settings,
-              ...json.outletProfile,
-              webhookUrl: url,
-              initialCapitalSetupDone: Boolean(json.outletProfile.initialCapitalSetupDone) || localInitDone
-            };
-          }
-      try {
-        updateCloudIndicator(true);
-        const res = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now());
-        const json = await res.json();
-        if (json && json.status === 'ok') {
-          if (json.outletProfile) db.settings = { ...db.settings, ...json.outletProfile, webhookUrl: url };
-          if (Array.isArray(json.brands) && json.brands.length > 0) db.brands = json.brands;
-          if (json.brandConfig) db.brandConfig = json.brandConfig;
-          if (json.budgetEnvelopes) db.budgetEnvelopes = { ...db.budgetEnvelopes, ...json.budgetEnvelopes };
-          if (json.manualPeriodSalary !== null && json.manualPeriodSalary !== undefined) db.manualPeriodSalary = json.manualPeriodSalary;
-          if (Array.isArray(json.products) && json.products.length > 0) db.products = json.products;
-          if (Array.isArray(json.categories) && json.categories.length > 0) db.categories = json.categories;
-          if (Array.isArray(json.inventory)) db.inventory = json.inventory;
-          if (Array.isArray(json.batchRecipes)) db.batchRecipes = json.batchRecipes;
-          if (Array.isArray(json.batchLogs)) db.batchLogs = json.batchLogs;
-          if (Array.isArray(json.stockLogs)) db.stockLogs = json.stockLogs;
-          if (Array.isArray(json.staff) && json.staff.length > 0) db.staff = json.staff;
-          if (Array.isArray(json.promos)) db.promos = json.promos;
-          if (Array.isArray(json.customers)) db.customers = json.customers;
-          if (Array.isArray(json.transactions)) db.transactions = json.transactions;
-          if (Array.isArray(json.cashflow)) db.cashflow = json.cashflow;
-          if (Array.isArray(json.attendance)) db.attendance = json.attendance;
-          if (Array.isArray(json.closingHistory)) db.closingHistory = json.closingHistory;
-          if (Array.isArray(json.auditLogs)) db.auditLogs = json.auditLogs;
-          if (Array.isArray(json.brandSettlements)) db.brandSettlements = json.brandSettlements;
-          if (Array.isArray(json.treasuryWallets) && json.treasuryWallets.length > 0) db.treasuryWallets = json.treasuryWallets;
-          ensureDefaultTreasuryWallets(true);
-          if (Array.isArray(json.debtReceivables)) db.debtReceivables = json.debtReceivables;
-          if (Array.isArray(json.fixedAssets)) db.fixedAssets = json.fixedAssets;
-          if (Array.isArray(json.marketingItems)) db.marketingItems = json.marketingItems;
-
-          saveDB();
-          if (!currentUser) {
-            if (!restoreExecSession()) renderLoginStaffDropdown();
-          } else {
-            const refreshedStaff = db.staff.find(s => s.id === currentUser.id);
-            if (!refreshedStaff || !canAccessExecutivePortal(refreshedStaff)) {
-              handleLogoutAction();
-              showToast('Akses sesi telah diperbarui oleh Admin.', true);
-            } else {
-              currentUser = { ...refreshedStaff, execRole: resolveExecRole(refreshedStaff) };
-              saveExecSession();
-              renderNavBar();
-              renderWorkspace();
-            }
-          }
-          if (manual) showToast('Seluruh data Executive Suites berhasil disinkronkan!');
-        }
-      } catch (e) {
-        if (manual) showToast('Gagal menarik data Cloud.', true);
-      } finally {
-        updateCloudIndicator(false);
+  const url = (db.settings.webhookUrl || '').trim();
+  if (!url || !navigator.onLine) {
+    updateCloudIndicator(false);
+    return;
+  }
+  try {
+    updateCloudIndicator(true);
+    const res = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now());
+    const json = await res.json();
+    if (json && json.status === 'ok') {
+      if (json.outletProfile) db.settings = { ...db.settings, ...json.outletProfile, webhookUrl: url };
+      // Sinkronisasi status kunci modal awal dari Code.gs v3.9.1
+      if (typeof json.initialCapitalSetupDone === 'boolean') {
+        db.settings.initialCapitalSetupDone = json.initialCapitalSetupDone;
       }
-    }
+      if (Array.isArray(json.brands) && json.brands.length > 0) db.brands = json.brands;
+      if (json.brandConfig) db.brandConfig = json.brandConfig;
+      if (json.budgetEnvelopes) db.budgetEnvelopes = { ...db.budgetEnvelopes, ...json.budgetEnvelopes };
+      if (json.manualPeriodSalary !== null && json.manualPeriodSalary !== undefined) db.manualPeriodSalary = json.manualPeriodSalary;
+      if (Array.isArray(json.products) && json.products.length > 0) db.products = json.products;
+      if (Array.isArray(json.categories) && json.categories.length > 0) db.categories = json.categories;
+      if (Array.isArray(json.inventory)) db.inventory = json.inventory;
+      if (Array.isArray(json.batchRecipes)) db.batchRecipes = json.batchRecipes;
+      if (Array.isArray(json.batchLogs)) db.batchLogs = json.batchLogs;
+      if (Array.isArray(json.stockLogs)) db.stockLogs = json.stockLogs;
+      if (Array.isArray(json.staff) && json.staff.length > 0) db.staff = json.staff;
+      if (Array.isArray(json.promos)) db.promos = json.promos;
+      if (Array.isArray(json.customers)) db.customers = json.customers;
+      if (Array.isArray(json.transactions)) db.transactions = json.transactions;
+      if (Array.isArray(json.cashflow)) db.cashflow = json.cashflow;
+      if (Array.isArray(json.attendance)) db.attendance = json.attendance;
+      if (Array.isArray(json.closingHistory)) db.closingHistory = json.closingHistory;
+      if (Array.isArray(json.auditLogs)) db.auditLogs = json.auditLogs;
+      if (Array.isArray(json.brandSettlements)) db.brandSettlements = json.brandSettlements;
+      if (Array.isArray(json.treasuryWallets) && json.treasuryWallets.length > 0) db.treasuryWallets = json.treasuryWallets;
+      ensureDefaultTreasuryWallets(true);
+      if (Array.isArray(json.debtReceivables)) db.debtReceivables = json.debtReceivables;
+      if (Array.isArray(json.fixedAssets)) db.fixedAssets = json.fixedAssets;
+      if (Array.isArray(json.marketingItems)) db.marketingItems = json.marketingItems;
 
+      saveDB();
+      if (!currentUser) {
+        if (!restoreExecSession()) renderLoginStaffDropdown();
+      } else {
+        const refreshedStaff = db.staff.find(s => s.id === currentUser.id);
+        if (!refreshedStaff || !canAccessExecutivePortal(refreshedStaff)) {
+          handleLogoutAction();
+          showToast('Akses sesi telah diperbarui oleh Admin.', true);
+        } else {
+          currentUser = { ...refreshedStaff, execRole: resolveExecRole(refreshedStaff) };
+          saveExecSession();
+          renderNavBar();
+          renderWorkspace();
+        }
+      }
+      if (manual) showToast('Seluruh data Executive Suites berhasil disinkronkan!');
+    }
+  } catch (e) {
+    if (manual) showToast('Gagal menarik data Cloud.', true);
+  } finally {
+    updateCloudIndicator(false);
+  }
+}
     // ==================== INITIALIZE ====================
     if ('serviceWorker' in navigator) {
       let swRefreshing = false;
