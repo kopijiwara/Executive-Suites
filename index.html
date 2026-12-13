@@ -134,9 +134,12 @@
 
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      let swRefreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => {
+        if (!swRefreshing) { swRefreshing = true; window.location.reload(); }
+      });
+      navigator.serviceWorker.register('./sw.js', { scope: './', updateViaCache: 'none' }).catch(() => {});
     }
-    // Teruskan parameter query (misal ?sync=... atau ?target=exec) secara otomatis
     (function () {
       const search = window.location.search || '';
       if (!search) return;
@@ -150,5 +153,6 @@
       }
     })();
   </script>
+  
 </body>
 </html>
