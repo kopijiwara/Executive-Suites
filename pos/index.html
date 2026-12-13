@@ -721,7 +721,7 @@
     }
     function formatRp(n) {
       const num = Math.round(Number(n) || 0);
-      return 'Rp ' + num.toLocaleString('id-ID');
+      return (num < 0 ? '-Rp ' : 'Rp ') + Math.abs(num).toLocaleString('id-ID');
     }
     function todayISO() {
       const d = new Date();
@@ -1863,11 +1863,12 @@
 
     function resolveWalletByPaymentMethod(paymentMethod) {
       const pm = String(paymentMethod || '').trim().toLowerCase();
-      if (pm === 'cash' || pm === 'tunai') return 'Kas Laci Outlet';
-      if (pm.includes('qris') || pm.includes('online') || pm.includes('gofood') || pm.includes('grab') || pm.includes('shopee')) {
-        return 'Dompet QRIS & Online Food';
-      }
-      if (pm.includes('transfer') || pm.includes('debit') || pm.includes('edc')) {
+      if (
+        pm.includes('qris') || pm.includes('transfer') || pm.includes('debit') ||
+        pm.includes('bank') || pm.includes('edc') || pm.includes('gofood') ||
+        pm.includes('grab') || pm.includes('shopee') || pm.includes('online') ||
+        pm.includes('ewallet') || pm.includes('non-tunai') || pm.includes('nontunai')
+      ) {
         return 'Rekening Operasional Bank';
       }
       return 'Kas Laci Outlet';
