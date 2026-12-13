@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
   <meta name="theme-color" content="#0B2E23" />
   <title>KOPI JIWARA — POS System</title>
-  <link rel="manifest" href="manifest.json">
+  <link rel="manifest" href="./manifest.json">
   <link rel="icon" type="image/png" href="../assets/icon-192.png">
   <link rel="apple-touch-icon" href="../assets/icon-192.png">
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -592,6 +592,8 @@
       },
       products: [],
       categories: ['Favorit', 'Menu Paket', 'Kopi Jiwara', 'Ayam Jiwara', 'Jovangels', 'Jihyo Dimsum', 'Paket Online'],
+      brands: ['Kopi Jiwara', 'Ayam Jiwara', 'Jovangels', 'Jihyo Dimsum'],
+      brandConfig: {},
       inventory: [],
       batchRecipes: [],
       batchLogs: [],
@@ -3464,6 +3466,8 @@
         const json = await res.json();
         if (json && json.status === 'ok') {
           if (json.outletProfile) db.settings = { ...db.settings, ...json.outletProfile, webhookUrl: url };
+          if (Array.isArray(json.brands) && json.brands.length) db.brands = json.brands;
+          if (json.brandConfig && typeof json.brandConfig === 'object') db.brandConfig = json.brandConfig;
           if (Array.isArray(json.products) && json.products.length > 0) db.products = json.products;
           if (Array.isArray(json.categories) && json.categories.length > 0) db.categories = json.categories;
           if (Array.isArray(json.inventory)) db.inventory = json.inventory;
