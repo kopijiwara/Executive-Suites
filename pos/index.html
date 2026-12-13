@@ -3612,7 +3612,11 @@
     });
 
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('../sw.js', { scope: '../' }).catch(function () {});
+      let swRefreshing = false;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!swRefreshing) { swRefreshing = true; window.location.reload(); }
+      });
+      navigator.serviceWorker.register('../sw.js', { scope: '../', updateViaCache: 'none' }).catch(function () {});
     }
 
     loadDB();
