@@ -1866,8 +1866,6 @@
         recentlyClosedOpenOrderIds[activeOpenOrderId] = Date.now();
         db.openOrders = db.openOrders.filter(o => o.id !== activeOpenOrderId);
       }
-        
-      }
 
       saveDB();
       clearCartFieldsOnly();
@@ -1894,7 +1892,7 @@
       const trx = {
         id: 'TRX-' + Date.now().toString().slice(-7),
         fromOrderId: fromOrderId || '',
-        shiftId: getActiveShiftId(),,
+        shiftId: getActiveShiftId(),
         date: todayISO(),
         time: nowTimeStr(),
         orderType: posOrderType,
