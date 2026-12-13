@@ -40,6 +40,7 @@
       color: var(--text-main);
       min-height: 100vh;
       overflow-x: hidden;
+      max-width: 100vw;
     }
     .hidden { display: none !important; }
     .no-scroll::-webkit-scrollbar { display: none; }
@@ -67,7 +68,7 @@
       color: var(--text-muted); margin-bottom: 5px;
     }
     .styled-input, .styled-select, .styled-textarea {
-      width: 100%; padding: 9px 12px; border-radius: 12px;
+      width: 100%; max-width: 100%; padding: 9px 12px; border-radius: 12px;
       border: 1.5px solid var(--border-glass); background: #fff;
       font-family: inherit; font-size: 13px; font-weight: 700;
       color: var(--text-main); outline: none;
@@ -109,7 +110,7 @@
     }
     .topbar-row {
       display: flex; align-items: center; justify-content: space-between; gap: 10px;
-      max-width: 1480px; margin: 0 auto;
+      flex-wrap: wrap; max-width: 1480px; margin: 0 auto;
     }
     .live-sync-pill {
       display: inline-flex; align-items: center; gap: 6px;
@@ -140,19 +141,19 @@
     .bento-card {
       background: var(--card-glass); border: 1px solid var(--border-glass);
       border-radius: var(--radius-xl); padding: 16px; box-shadow: var(--shadow-soft);
-      margin-bottom: 14px;
+      margin-bottom: 14px; min-width: 0; max-width: 100%;
     }
     .bento-grid-4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; margin-bottom: 14px; }
     .bento-grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 14px; margin-bottom: 14px; }
     .kpi-tile {
       background: #fff; border: 1px solid var(--border-glass);
-      border-radius: 18px; padding: 14px 16px;
+      border-radius: 18px; padding: 14px 16px; min-width: 0; max-width: 100%;
     }
     .kpi-tile.dark { background: var(--green-deep); color: #fff; }
     .kpi-tile.yellow { background: #FEF9C3; border-color: #FDE047; }
     .kpi-tile.pink { background: var(--pink-soft); border-color: #FBCFE8; }
     .kpi-label { font-size: 11px; font-weight: 800; opacity: 0.82; text-transform: uppercase; }
-    .kpi-value { font-size: 20px; font-weight: 900; margin: 4px 0; }
+    .kpi-value { font-size: 20px; font-weight: 900; margin: 4px 0; word-break: break-word; }
     .kpi-sub { font-size: 11px; font-weight: 600; opacity: 0.8; }
 
     /* SUBTABS & TABLES */
@@ -163,7 +164,7 @@
       cursor: pointer; white-space: nowrap;
     }
     .subtab-btn.active { background: var(--green-deep); color: #fff; border-color: var(--green-deep); }
-    .table-box { overflow-x: auto; border-radius: 14px; border: 1px solid var(--border-glass); background: #fff; }
+    .table-box { overflow-x: auto; border-radius: 14px; border: 1px solid var(--border-glass); background: #fff; max-width: 100%; }
     .compact-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
     .compact-table th {
       background: #F4F7F5; text-align: left; padding: 10px 11px;
@@ -217,8 +218,24 @@
       background: var(--green-deep); color: #fff; padding: 11px 18px;
       border-radius: 999px; font-size: 13px; font-weight: 800;
       z-index: 120; box-shadow: 0 12px 30px rgba(0,0,0,0.25);
+      max-width: 92vw; text-align: center;
     }
     .toast-banner.err { background: #BE185D; }
+
+    /* RESPONSIVE MOBILE & 360PX VIEWPORT */
+    @media (max-width: 640px) {
+      .workspace-container { padding: 10px; }
+      .bento-card { padding: 13px; border-radius: 18px; }
+      .bento-grid-4 { grid-template-columns: repeat(2, 1fr); gap: 9px; }
+      .kpi-value { font-size: 17px; }
+      .modal-box { padding: 16px; border-radius: 20px; }
+    }
+    @media (max-width: 400px) {
+      .bento-grid-4 { grid-template-columns: 1fr; }
+      .login-card { padding: 20px 14px; border-radius: 22px; }
+      .numpad-btn { padding: 11px 0; font-size: 16px; }
+      .topbar { padding: 8px 10px 6px; }
+    }
   </style>
   <script>
     (function () {
@@ -362,7 +379,7 @@
       stockLogs: [],
       staff: [
         { id: 'STF-1', name: 'Jiwara', role: 'Owner', execRole: 'Super Admin / Owner', pin: '327100', dailyWage: 0, nik: '', phone: '', address: '', birthDate: '', joinDate: '2026-01-01', employmentStatus: 'Aktif', active: true },
-        { id: 'STF-2', name: 'Aditya', role: 'Manager', execRole: 'Operation', pin: '553500', dailyWage: 0, nik: '', phone: '', address: '', birthDate: '2026-01-01', employmentStatus: 'Aktif', active: true }
+        { id: 'STF-2', name: 'Aditya', role: 'Manager', execRole: 'Operation', pin: '553500', dailyWage: 0, nik: '', phone: '', address: '', birthDate: '', joinDate: '2026-01-01', employmentStatus: 'Aktif', active: true }
       ],
       promos: [],
       customers: [],
@@ -374,9 +391,9 @@
       brandSettlements: [],
       treasuryWallets: [
         { id: 'WLT-1', name: 'Kas Laci Outlet', accountType: 'Cash Outlet', initialBalance: 0, manualAdjustment: 0, note: 'Kas tunai operasional laci kasir', updatedAt: '' },
-        { id: 'WLT-2', name: 'Rekening Operasional Bank', accountType: 'Bank Utama', initialBalance: 0, manualAdjustment: 0, note: 'Rekening BCA/Mandiri operasional & transfer', updatedAt: '' },
-        { id: 'WLT-3', name: 'Dompet QRIS & Online Food', accountType: 'E-Wallet / Aggregator', initialBalance: 0, manualAdjustment: 0, note: 'Settlement QRIS, GoFood, GrabFood, ShopeeFood', updatedAt: '' },
-        { id: 'WLT-4', name: 'Brankas / Modal Utama', accountType: 'Brankas Utama', initialBalance: 0, manualAdjustment: 0, note: 'Dana cadangan & modal disetor', updatedAt: '' }
+        { id: 'WLT-2', name: 'Rekening Operasional Bank', accountType: 'Bank Account', initialBalance: 0, manualAdjustment: 0, note: 'Rekening BCA/Mandiri operasional & transfer', updatedAt: '' },
+        { id: 'WLT-3', name: 'Dompet QRIS & Online Food', accountType: 'E-Wallet / Settlement', initialBalance: 0, manualAdjustment: 0, note: 'Settlement QRIS, GoFood, GrabFood, ShopeeFood', updatedAt: '' },
+        { id: 'WLT-4', name: 'Brankas / Modal Utama', accountType: 'Vault / Capital', initialBalance: 0, manualAdjustment: 0, note: 'Dana cadangan & modal disetor', updatedAt: '' }
       ],
       debtReceivables: [],
       fixedAssets: [],
@@ -1261,6 +1278,15 @@
     }
 
     // ---- MASTER PRODUK, KELOLA KATEGORI (TABEL URUTAN/EDIT/HAPUS) & KELOLA BRAND OWNER ----
+    function computeRecipeMaterialCost(recipeList) {
+      let total = 0;
+      (recipeList || []).forEach(r => {
+        const inv = db.inventory.find(x => x.code === r.code);
+        if (inv) total += (Number(inv.costPerUnit) || 0) * (Number(r.qty) || 0);
+      });
+      return Math.round(total);
+    }
+
     function renderOpsProducts(box) {
       const orderedCategories = normalizeUniqueCategories([
         ...db.categories,
@@ -1346,39 +1372,53 @@
           </div>
         </div>
 
-        <!-- TABEL KELOLA PRODUK -->
+        <!-- TABEL KELOLA PRODUK & DATABASE RESEP BOM TERPUSAT -->
         <div class="bento-card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
             <div>
-              <h3 style="margin:0;font-size:16px;">Master Produk &amp; Resep BOM (${db.products.length} Menu)</h3>
-              <div style="font-size:12px;color:var(--text-muted);">Kelola harga, HPP, opsi potongan komisi &amp; beban gaji brand, serta resep bahan baku (BOM).</div>
+              <h3 style="margin:0;font-size:16px;">Master Produk &amp; Database Resep BOM Terpusat (${db.products.length} Menu)</h3>
+              <div style="font-size:12px;color:var(--text-muted);">Kelola harga, HPP modal otomatis dari resep bahan baku, opsi potongan komisi &amp; beban gaji brand, serta sinkronisasi resep langsung ke POS.</div>
             </div>
             <button class="btn btn-yellow" onclick="openProductEditorModal()">+ Tambah Produk</button>
           </div>
           <div class="table-box">
             <table class="compact-table">
-              <thead><tr><th>SKU</th><th>Nama Menu</th><th>Kategori</th><th>Brand</th><th>Harga Jual</th><th>HPP</th><th>Komisi &amp; Gaji</th><th>Resep BOM</th><th>Aksi</th></tr></thead>
+              <thead><tr><th>SKU</th><th>Nama Menu</th><th>Kategori</th><th>Brand</th><th>Harga Jual</th><th>HPP / Modal BOM</th><th>Komisi &amp; Gaji</th><th>Komposisi Resep BOM</th><th>Aksi</th></tr></thead>
               <tbody>
-                ${db.products.map(p => `
+                ${db.products.map(p => {
+                  const recList = p.recipe || [];
+                  const bomCost = computeRecipeMaterialCost(recList);
+                  const compPreview = recList.map(r => {
+                    const inv = db.inventory.find(x => x.code === r.code);
+                    return `${esc(inv ? inv.name : (r.name || r.code))} (${r.qty} ${esc(inv ? inv.unit : (r.unit || ''))})`;
+                  }).join(', ');
+                  return `
                   <tr>
                     <td><code>${esc(p.sku)}</code></td>
                     <td><strong>${esc(p.name)}</strong> ${p.isFavorite ? '<span class="badge-pill badge-yellow">Fav</span>' : ''}</td>
                     <td>${esc(p.category)}</td>
                     <td>${esc(p.brand)}</td>
                     <td>${formatRp(p.price)}</td>
-                    <td>${formatRp(p.cost)}</td>
+                    <td>
+                      <strong>${formatRp(p.cost)}</strong>
+                      ${recList.length > 0 ? `<div style="font-size:10.5px;color:#065F46;">Modal Bahan: ${formatRp(bomCost)}</div>` : ''}
+                    </td>
                     <td style="font-size:11px;">
                       Komisi: <strong>${p.includeCommissionShare !== false ? 'Ya' : 'Tidak'}</strong><br/>
                       Gaji: <strong>${p.includeSalaryShare !== false ? 'Ya' : 'Tidak'}</strong>
                     </td>
-                    <td>${(p.recipe || []).length > 0 ? `<span class="badge-pill badge-green">${p.recipe.length} Bahan</span>` : '<span style="font-size:11px;color:var(--text-muted);">Kosong</span>'}</td>
+                    <td style="max-width:240px;">
+                      ${recList.length > 0
+                        ? `<span class="badge-pill badge-green">Lengkap (${recList.length} Bahan)</span><div style="font-size:10.5px;color:var(--text-muted);margin-top:3px;">${compPreview}</div>`
+                        : '<span class="badge-pill badge-pink">Belum Ada Resep</span>'}
+                    </td>
                     <td style="white-space:nowrap;">
                       <button class="btn btn-yellow btn-sm" onclick="openProductRecipeOnlyModal('${esc(p.id)}')">Resep</button>
                       <button class="btn btn-soft btn-sm" onclick="openProductEditorModal('${esc(p.id)}')">Edit</button>
                       <button class="btn btn-danger btn-sm" onclick="deleteProductExec('${esc(p.sku)}')">Hapus</button>
                     </td>
                   </tr>
-                `).join('')}
+                `;}).join('')}
               </tbody>
             </table>
           </div>
@@ -1507,34 +1547,63 @@
       showToast(`Brand "${brandName}" dihapus.`);
     }
 
-    // Modal Khusus Resep BOM Produk
+    // Modal Khusus Resep BOM Produk (Dengan Salin Resep & Kalkulasi Modal Otomatis)
     function openProductRecipeOnlyModal(prodId) {
       const p = db.products.find(x => x.id === prodId || x.sku === prodId);
       if (!p) return;
       window._tempRecipeRows = JSON.parse(JSON.stringify(p.recipe || []));
+      const otherWithRecipe = db.products.filter(x => x.id !== p.id && Array.isArray(x.recipe) && x.recipe.length > 0);
+
       openModal(`
         <h3 style="margin:0 0 6px;font-size:16px;">Resep Takaran Bahan (BOM): ${esc(p.name)}</h3>
         <p style="font-size:12px;color:var(--text-muted);margin-top:0;">Bahan di bawah ini otomatis terpotong dari stok gudang/pre-batch setiap kali menu ini terjual di kasir.</p>
-        <div style="background:var(--green-soft);padding:12px;border-radius:14px;margin-bottom:12px;">
+        ${otherWithRecipe.length > 0 ? `
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:10px;background:#F8FAF9;padding:8px 10px;border-radius:12px;border:1px solid var(--border-glass);">
+            <select id="copyRecipeSrcSel" class="styled-select" style="padding:6px 8px;font-size:12px;">
+              <option value="">-- Salin Resep dari Menu Lain --</option>
+              ${otherWithRecipe.map(op => `<option value="${esc(op.id)}">${esc(op.name)} (${op.recipe.length} bahan)</option>`).join('')}
+            </select>
+            <button type="button" class="btn btn-soft btn-sm" onclick="copyRecipeFromMenu()">Salin</button>
+          </div>
+        ` : ''}
+        <div style="background:var(--green-soft);padding:12px;border-radius:14px;margin-bottom:10px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
             <strong style="font-size:12px;">Daftar Bahan Baku &amp; Pre-Batch</strong>
             <button type="button" class="btn btn-dark btn-sm" onclick="addRecipeBomRow()">+ Tambah Bahan</button>
           </div>
           <div id="recipeBomContainer"></div>
+          <div id="recipeBomCostSummary" style="margin-top:8px;padding-top:8px;border-top:1px dashed var(--border-glass);font-size:12px;font-weight:800;display:flex;justify-content:space-between;"></div>
         </div>
-        <button class="btn btn-yellow" style="width:100%;" onclick="saveProductRecipeOnly('${esc(p.id)}')">Simpan Resep BOM</button>
+        <label style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:700;margin-bottom:12px;cursor:pointer;">
+          <input id="syncBomToProductCostChk" type="checkbox" checked />
+          Perbarui otomatis HPP Modal Produk sesuai total modal bahan BOM
+        </label>
+        <button class="btn btn-yellow" style="width:100%;" onclick="saveProductRecipeOnly('${esc(p.id)}')">Simpan Resep BOM &amp; Sinkron ke POS</button>
       `);
       renderRecipeBomRows();
+    }
+    function copyRecipeFromMenu() {
+      const srcId = document.getElementById('copyRecipeSrcSel')?.value;
+      if (!srcId) return;
+      const srcProd = db.products.find(x => x.id === srcId);
+      if (!srcProd || !Array.isArray(srcProd.recipe)) return;
+      window._tempRecipeRows = JSON.parse(JSON.stringify(srcProd.recipe));
+      renderRecipeBomRows();
+      showToast(`Resep disalin dari ${srcProd.name}`);
     }
     function saveProductRecipeOnly(prodId) {
       const p = db.products.find(x => x.id === prodId || x.sku === prodId);
       if (!p) return;
       p.recipe = (window._tempRecipeRows || []).filter(r => r.code && Number(r.qty) > 0);
+      const syncCost = document.getElementById('syncBomToProductCostChk')?.checked;
+      if (syncCost && p.recipe.length > 0) {
+        p.cost = computeRecipeMaterialCost(p.recipe);
+      }
       saveDB();
       syncMasterEvent('UPSERT_PRODUCT', p);
       closeModal();
       renderWorkspace();
-      showToast(`Resep BOM untuk ${p.name} disimpan!`);
+      showToast(`Resep BOM untuk ${p.name} disimpan & disinkronkan ke POS!`);
     }
 
     // Modal Tambah / Edit Produk
@@ -1588,9 +1657,11 @@
     }
     function renderRecipeBomRows() {
       const box = document.getElementById('recipeBomContainer');
+      const sumBox = document.getElementById('recipeBomCostSummary');
       if (!box) return;
       if (window._tempRecipeRows.length === 0) {
         box.innerHTML = `<div style="font-size:11px;color:var(--text-muted);">Belum ada bahan BOM ditautkan.</div>`;
+        if (sumBox) sumBox.innerHTML = `<span>Estimasi Total Modal Bahan:</span><span>Rp 0</span>`;
         return;
       }
       box.innerHTML = window._tempRecipeRows.map((r, idx) => {
@@ -1608,6 +1679,10 @@
           </div>
         `;
       }).join('');
+      if (sumBox) {
+        const totalModal = computeRecipeMaterialCost(window._tempRecipeRows);
+        sumBox.innerHTML = `<span>Estimasi Total Modal Bahan:</span><span>${formatRp(totalModal)}</span>`;
+      }
     }
     function addRecipeBomRow() {
       const first = db.inventory[0] || { code: 'BHN-01', name: 'Bahan', unit: 'gram' };
@@ -1621,8 +1696,8 @@
       if (field === 'code') {
         const inv = db.inventory.find(i => i.code === val);
         if (inv) { row.name = inv.name; row.unit = inv.unit; }
-        renderRecipeBomRows();
       }
+      renderRecipeBomRows();
     }
     function saveProductEditor(existingId) {
       const sku = document.getElementById('epSku').value.trim();
@@ -3606,7 +3681,7 @@
           <!-- INTEGRASI CLOUD & GO-LIVE CONTROL -->
           <div class="bento-card" style="margin-bottom:0;">
             <h3 style="margin:0 0 8px;font-size:16px;">System Control &amp; Integrasi Google Sheets</h3>
-            <p style="font-size:12px;color:var(--text-muted);margin-top:0;">Satu URL Web App Apps Script v3.6 menghubungkan POS System dan Jiwara Executive Suites ke Master Spreadsheet Anda.</p>
+            <p style="font-size:12px;color:var(--text-muted);margin-top:0;">Satu URL Web App Apps Script v3.7 menghubungkan POS System dan Jiwara Executive Suites ke Master Spreadsheet Anda.</p>
             <div style="margin-bottom:10px;">
               <label class="field-label">URL Web App Google Apps Script</label>
               <input id="sysWebhookUrl" type="url" class="styled-input" value="${esc(db.settings.webhookUrl)}" placeholder="https://script.google.com/macros/s/.../exec" />
