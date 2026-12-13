@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kopi-jiwara-ecosystem-v26'; // Naikkan angka versi setiap rilis baru
+const CACHE_NAME = 'kopi-jiwara-ecosystem-v27'; // Naikkan angka versi setiap rilis baru
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -17,7 +17,11 @@ const PRECACHE_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_ASSETS))
+      .then((cache) =>
+        Promise.all(
+          PRECACHE_ASSETS.map((asset) => cache.add(asset).catch(() => {}))
+        )
+      )
       .then(() => self.skipWaiting())
   );
 });
@@ -63,7 +67,9 @@ self.addEventListener('fetch', (event) => {
           }
           return networkResponse;
         })
-        .catch(() => caches.match(req))
+        .catch(() =>
+          caches.match(req).then((cached) => cached || caches.match(req, { ignoreSearch: true }))
+        )
     );
     return;
   }
