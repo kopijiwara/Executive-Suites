@@ -844,14 +844,15 @@
         });
 
         let cfNet = 0;
-        cashflowList.forEach(c => {
-          const targetW = String(c.wallet || 'Kas Laci Outlet').trim().toLowerCase();
-          if (targetW === wNameLower) {
-            const amt = Number(c.amount) || 0;
-            cfNet += (c.type === 'OUT' ? -amt : amt);
-          }
-        });
-
+        if (!isQris) {
+          cashflowList.forEach(c => {
+            const targetW = String(c.wallet || '').trim().toLowerCase();
+            if (targetW && targetW === wNameLower) {
+              const amt = Number(c.amount) || 0;
+              cfNet += (c.type === 'OUT' ? -amt : amt);
+            }
+          });
+        }
         const autoFlow = posIn + cfNet;
         const balance = (Number(w.initialBalance) || 0) + (Number(w.manualAdjustment) || 0) + autoFlow;
         return { ...w, posIn, cfNet, autoFlow, balance, isMonitorOnly: isQris };
@@ -2800,7 +2801,7 @@
           </div>
           <div>
             <label class="field-label">Rekening / Dompet</label>
-            <select id="flWallet" class="styled-select">${db.treasuryWallets.map(w => `<option value="${esc(w.name)}">${esc(w.name)}</option>`).join('')}</select>
+            <select id="flWallet" class="styled-select">${computeTreasuryBalances().filter(w => !w.isMonitorOnly).map(w => `<option value="${esc(w.name)}">${esc(w.name)}</option>`).join('')}</select>
           </div>
         </div>
         <div style="margin-bottom:8px;">
