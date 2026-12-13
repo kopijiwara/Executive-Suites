@@ -3891,7 +3891,14 @@
       showToast('Logo outlet dikembalikan ke default.');
     }
 
-    syncMasterEvent('OUTLET_PROFILE_UPDATED', {
+    function saveSysOutletProfile() {
+      db.settings.outletName = document.getElementById('sysOutletName').value.trim() || 'KOPI JIWARA';
+      db.settings.outletAddress = document.getElementById('sysOutletAddr').value.trim();
+      db.settings.outletPhone = document.getElementById('sysOutletPhone').value.trim();
+      db.settings.outletSocial = document.getElementById('sysOutletSocial').value.trim();
+      db.settings.receiptFooter = document.getElementById('sysOutletFooter').value.trim();
+      saveDB();
+      syncMasterEvent('OUTLET_PROFILE_UPDATED', {
         outletName: db.settings.outletName,
         outletAddress: db.settings.outletAddress,
         outletPhone: db.settings.outletPhone,
@@ -3899,13 +3906,6 @@
         receiptFooter: db.settings.receiptFooter,
         logoDataUrl: db.settings.logoDataUrl || '',
         initialCapitalSetupDone: Boolean(db.settings.initialCapitalSetupDone)
-      });
-        outletName: db.settings.outletName,
-        outletAddress: db.settings.outletAddress,
-        outletPhone: db.settings.outletPhone,
-        outletSocial: db.settings.outletSocial,
-        receiptFooter: db.settings.receiptFooter,
-        logoDataUrl: db.settings.logoDataUrl || ''
       });
       renderTopBar();
       showToast('Informasi & logo outlet diperbarui & disinkronkan!');
