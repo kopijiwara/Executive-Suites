@@ -1,66 +1,87 @@
-const CACHE_NAME = 'kopi-jiwara-ecosystem-v27';
+const CACHE_NAME = 'kopi-jiwara-ecosystem-v26'; // Naikkan angka versi setiap rilis baru
 const PRECACHE_ASSETS = [
   './',
   './index.html',
+  './pos/',
+  './pos/index.html',
+  './pos/manifest.json',
+  './executive/',
+  './executive/index.html',
+  './executive/manifest-executive.json',
   './assets/icon-192.png',
   './assets/icon-512.png',
   './assets/icon-exec-192.png',
-  './assets/icon-exec-512.png',
-  './pos/index.html',
-  './pos/manifest.json',
-  './executive/index.html',
-  './executive/manifest-executive.json',
-  './executive/manifest-finance.json',
-  './executive/manifest-ops.json',
-  './executive/manifest-marketing.json',
-  './executive/manifest-hr.json'
+  './assets/icon-exec-512.png'
 ];
-self.addEventListener('install', function (event) {
+
+self.addEventListener('install', (event) => {
   event.waitUntil(
-    caches.open(CACHE_NAME).then(function (cache) {
-      return Promise.all(
-        PRECACHE_ASSETS.map(function (url) {
-          return cache.add(url).catch(function () {});
-        })
-      );
-    })
+    caches.open(CACHE_NAME)
+      .then((cache) => cache.addAll(PRECACHE_ASSETS))
+      .then(() => self.skipWaiting())
   );
-  self.skipWaiting();
 });
 
-self.addEventListener('activate', function (event) {
+self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then(function (keys) {
-      return Promise.all(
-        keys.filter(function (k) { return k !== CACHE_NAME; }).map(function (k) { return caches.delete(k); })
-      );
-    })
+    caches.keys().then((keys) =>
+      Promise.all(
+        keys
+          .filter((key) => key !== CACHE_NAME)
+          .map((key) => caches.delete(key))
+      )
+    ).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
-self.addEventListener('fetch', function (event) {
+self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
 
-  // Jangan cache API Google Apps Script agar data transaksi selalu real-time
-  if (req.url.includes('script.google.com') || req.url.includes('script.googleusercontent.com')) {
+  const url = new URL(req.url);
+
+  // 1. Selalu lewati cache untuk API Google Apps Script agar sinkronisasi 2 arah real-time
+  if (
+    url.hostname.includes('script.google.com') ||
+    url.hostname.includes('script.googleusercontent.com')
+  ) {
     return;
   }
 
+  // 2. Strategi NETWORK-FIRST khusus dokumen HTML agar pembaruan langsung tampil saat dibuka
+  const isHtmlRequest =
+    req.mode === 'navigate' ||
+    (req.headers.get('accept') && req.headers.get('accept').includes('text/html'));
+
+  if (isHtmlRequest) {
+    event.respondWith(
+      fetch(req)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200 && url.origin === self.location.origin) {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return networkResponse;
+        })
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
+  // 3. Strategi STALE-WHILE-REVALIDATE untuk aset statis (ikon, manifest, dll.)
   event.respondWith(
-    fetch(req)
-      .then(function (networkRes) {
-        if (networkRes && networkRes.status === 200 && networkRes.type === 'basic') {
-          const copy = networkRes.clone();
-          caches.open(CACHE_NAME).then(function (cache) { cache.put(req, copy); });
-        }
-        return networkRes;
-      })
-      .catch(function () {
-        return caches.match(req).then(function (cached) {
-          return cached || caches.match('./index.html');
-        });
-      })
+    caches.match(req).then((cachedResponse) => {
+      const fetchPromise = fetch(req)
+        .then((networkResponse) => {
+          if (networkResponse && networkResponse.status === 200 && url.origin === self.location.origin) {
+            const copy = networkResponse.clone();
+            caches.open(CACHE_NAME).then((cache) => cache.put(req, copy));
+          }
+          return networkResponse;
+        })
+        .catch(() => cachedResponse);
+
+      return cachedResponse || fetchPromise;
+    })
   );
 });

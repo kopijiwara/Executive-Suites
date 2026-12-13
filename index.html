@@ -1,73 +1,154 @@
 <!DOCTYPE html>
 <html lang="id">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>KOPI JIWARA — Ecosystem Portal</title>
-  <link rel="icon" href="./assets/icon-192.png">
-  <link rel="apple-touch-icon" href="./assets/icon-192.png">
+  <meta name="theme-color" content="#0B2E23" />
+  <link rel="icon" type="image/png" href="./assets/icon-192.png" />
   <style>
-    * { box-sizing: border-box; }
+    :root {
+      --bg: #071E17;
+      --surface: #0B2E23;
+      --card: #103B2D;
+      --accent: #FACC15;
+      --pink: #F472B6;
+      --text: #F8FAFC;
+      --muted: #A7F3D0;
+      --border: rgba(250, 204, 21, 0.25);
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; }
     body {
-      margin: 0;
-      font-family: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
-      background: #0B2E23;
-      color: #FFFFFF;
       min-height: 100vh;
+      background: radial-gradient(circle at top right, #134E3B 0%, var(--bg) 65%);
+      color: var(--text);
       display: flex;
       align-items: center;
       justify-content: center;
       padding: 20px;
     }
-    .portal-card {
-      max-width: 420px;
+    .portal-box {
       width: 100%;
-      background: rgba(255, 255, 255, 0.06);
-      border: 1px solid rgba(250, 204, 21, 0.28);
+      max-width: 720px;
+      background: rgba(11, 46, 35, 0.92);
+      border: 1px solid var(--border);
       border-radius: 24px;
-      padding: 30px 24px;
+      padding: 36px 28px;
+      box-shadow: 0 25px 60px rgba(0, 0, 0, 0.45);
       text-align: center;
-      box-shadow: 0 20px 45px rgba(0, 0, 0, 0.35);
     }
-    .portal-logo {
-      width: 76px;
-      height: 76px;
-      border-radius: 18px;
-      object-fit: cover;
-      border: 2px solid #FACC15;
+    .badge {
+      display: inline-block;
+      background: rgba(250, 204, 21, 0.14);
+      color: var(--accent);
+      border: 1px solid rgba(250, 204, 21, 0.35);
+      padding: 6px 14px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      margin-bottom: 14px;
     }
-    h1 { margin: 14px 0 4px; font-size: 22px; font-weight: 800; color: #FACC15; letter-spacing: 0.5px; }
-    p { margin: 0 0 24px; font-size: 13px; color: #CBD5E1; line-height: 1.5; }
-    .btn {
-      display: block;
-      width: 100%;
-      padding: 15px 18px;
-      border-radius: 14px;
+    h1 { font-size: 28px; font-weight: 800; letter-spacing: -0.02em; margin-bottom: 8px; }
+    p.subtitle { color: var(--muted); font-size: 14px; margin-bottom: 30px; opacity: 0.9; }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 18px;
+    }
+    .app-card {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      text-align: left;
       text-decoration: none;
-      font-weight: 800;
-      font-size: 14.5px;
-      margin-bottom: 12px;
-      transition: transform 0.15s ease, opacity 0.15s ease;
+      color: var(--text);
+      background: var(--card);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      border-radius: 18px;
+      padding: 24px;
+      transition: transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease;
     }
-    .btn:active { transform: scale(0.98); }
-    .btn-pos { background: #FACC15; color: #0B2E23; }
-    .btn-exec { background: #144535; color: #FFFFFF; border: 1px solid rgba(255, 255, 255, 0.22); }
-    .foot-note { margin-top: 14px; font-size: 11px; color: #94A3B8; }
+    .app-card:hover {
+      transform: translateY(-4px);
+      border-color: var(--accent);
+      box-shadow: 0 14px 30px rgba(0, 0, 0, 0.35);
+    }
+    .app-card.exec:hover { border-color: var(--pink); }
+    .icon-wrap {
+      width: 52px;
+      height: 52px;
+      border-radius: 14px;
+      background: rgba(250, 204, 21, 0.15);
+      color: var(--accent);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 24px;
+      font-weight: 800;
+      margin-bottom: 16px;
+    }
+    .app-card.exec .icon-wrap {
+      background: rgba(244, 114, 182, 0.15);
+      color: var(--pink);
+    }
+    .app-title { font-size: 19px; font-weight: 700; margin-bottom: 6px; }
+    .app-desc { font-size: 13px; color: #CBD5E1; line-height: 1.5; margin-bottom: 18px; flex: 1; }
+    .app-cta {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--accent);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .app-card.exec .app-cta { color: var(--pink); }
+    .footer-note { margin-top: 26px; font-size: 12px; color: #94A3B8; }
   </style>
 </head>
 <body>
-  <div class="portal-card">
-    <img src="./assets/icon-192.png" alt="Kopi Jiwara" class="portal-logo">
-    <h1>KOPI JIWARA</h1>
-    <p>Pilih portal aplikasi sesuai otoritas tugas Anda</p>
-    <a href="./pos/index.html" class="btn btn-pos">Buka POS System (Kasir & Outlet)</a>
-    <a href="./executive/index.html" class="btn btn-exec">Buka Jiwara Executive Suites</a>
-    <div class="foot-note">Tip: Install masing-masing portal dari browser untuk ikon terpisah di layar utama.</div>
+  <div class="portal-box">
+    <div class="badge">Kopi Jiwara Ecosystem</div>
+    <h1>Pilih Portal Aplikasi</h1>
+    <p class="subtitle">Silakan pilih aplikasi sesuai tugas dan otoritas akses Anda hari ini.</p>
+
+    <div class="grid">
+      <a id="linkPos" href="./pos/index.html" class="app-card">
+        <div class="icon-wrap">POS</div>
+        <div class="app-title">Jiwara POS System</div>
+        <div class="app-desc">Aplikasi kasir, order meja, cetak struk thermal, stok gudang, produksi pre-batch, absensi, dan tutup shift.</div>
+        <span class="app-cta">Buka POS Kasir &rarr;</span>
+      </a>
+
+      <a id="linkExec" href="./executive/index.html" class="app-card exec">
+        <div class="icon-wrap">JS</div>
+        <div class="app-title">Jiwara Executive Suites</div>
+        <div class="app-desc">Portal manajemen terpadu untuk Dashboard Owner, Operations, Finance Treasury, Marketing, HR & System Control.</div>
+        <span class="app-cta">Buka Executive Suites &rarr;</span>
+      </a>
+    </div>
+
+    <div class="footer-note">Terhubung ke Google Sheets Master Database v3.6.1 &bull; Mendukung Instalasi PWA Mandiri</div>
   </div>
+
   <script>
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(function () {});
+      navigator.serviceWorker.register('./sw.js').catch(() => {});
     }
+    // Teruskan parameter query (misal ?sync=... atau ?target=exec) secara otomatis
+    (function () {
+      const search = window.location.search || '';
+      if (!search) return;
+      const params = new URLSearchParams(search);
+      document.getElementById('linkPos').href = './pos/index.html' + search;
+      document.getElementById('linkExec').href = './executive/index.html' + search;
+      if (params.get('app') === 'pos') {
+        window.location.replace('./pos/index.html' + search);
+      } else if (params.get('app') === 'exec') {
+        window.location.replace('./executive/index.html' + search);
+      }
+    })();
   </script>
 </body>
 </html>
