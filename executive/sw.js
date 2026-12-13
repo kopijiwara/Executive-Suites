@@ -17,11 +17,7 @@ const PRECACHE_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) =>
-        Promise.all(
-          PRECACHE_ASSETS.map((asset) => cache.add(asset).catch(() => {}))
-        )
-      )
+      .then((cache) => cache.addAll(PRECACHE_ASSETS))
       .then(() => self.skipWaiting())
   );
 });
@@ -67,9 +63,7 @@ self.addEventListener('fetch', (event) => {
           }
           return networkResponse;
         })
-        .catch(() =>
-          caches.match(req).then((cached) => cached || caches.match(req, { ignoreSearch: true }))
-        )
+        .catch(() => caches.match(req))
     );
     return;
   }
