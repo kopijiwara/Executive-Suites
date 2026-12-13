@@ -946,6 +946,7 @@
       loginPinBuffer = '';
       posCart = [];
       activeOpenOrderId = null;
+      recentlyClosedOpenOrderIds = {};
       document.getElementById('appShell').classList.add('hidden');
       document.getElementById('loginScreen').classList.remove('hidden');
       renderLoginStaffDropdown();
@@ -1896,43 +1897,52 @@
       };
       db.transactions.unshift(trx);
 
+      const aggregatedUsage = {};
+
       items.forEach(it => {
         const prod = db.products.find(p => p.id === it.id || p.sku === it.sku);
         if (prod) {
           prod.stock = Math.max(0, (Number(prod.stock) || 0) - it.qty);
           syncMasterEvent('UPSERT_PRODUCT', prod);
 
-          (prod.recipe || []).forEach(r => {
+          const recipeList = Array.isArray(it.recipe) && it.recipe.length > 0 ? it.recipe : (prod.recipe || []);
+          recipeList.forEach(r => {
             const inv = db.inventory.find(i => i.code === r.code || i.name === r.name);
             const usedQty = Number(((Number(r.qty) || 0) * it.qty).toFixed(3));
             if (inv && usedQty > 0) {
-              inv.stock = Math.max(0, Number(((Number(inv.stock) || 0) - usedQty).toFixed(3)));
-              inv.lastOpname = trx.date;
-
-              // 1. Perbarui saldo Stok_Sistem di GUDANG_STOK agar tidak tertimpa auto-pull 25 detik
-              syncMasterEvent('UPSERT_INVENTORY', inv);
-
-              // 2. Catat riwayat pengurangan bahan baku ke LOG_STOK_GUDANG
-              const logEntry = {
-                id: 'LOG-' + Date.now().toString().slice(-6) + '-' + Math.floor(Math.random() * 90 + 10),
-                date: trx.date,
-                time: trx.time,
-                itemName: inv.name,
-                type: 'Terjual POS (' + trx.id + ' • ' + it.name + ' x' + it.qty + ')',
-                qty: usedQty,
-                afterStock: inv.stock,
-                pic: currentUser.name
-              };
-              if (Array.isArray(db.stockLogs)) db.stockLogs.unshift(logEntry);
-              syncMasterEvent('INVENTORY_UPDATED', logEntry);
+              const key = inv.code || inv.name;
+              if (!aggregatedUsage[key]) {
+                aggregatedUsage[key] = { inv, totalUsed: 0, menuNotes: [] };
+              }
+              aggregatedUsage[key].totalUsed = Number((aggregatedUsage[key].totalUsed + usedQty).toFixed(3));
+              aggregatedUsage[key].menuNotes.push(`${it.name} x${it.qty}`);
             }
           });
         }
       });
 
+      Object.values(aggregatedUsage).forEach(({ inv, totalUsed, menuNotes }) => {
+        inv.stock = Math.max(0, Number(((Number(inv.stock) || 0) - totalUsed).toFixed(3)));
+        inv.lastOpname = trx.date;
+        syncMasterEvent('UPSERT_INVENTORY', inv);
+
+        const logId = `LOG-OUT-${trx.id}-${inv.code || inv.name.replace(/\s+/g, '_')}`;
+        if (Array.isArray(db.stockLogs) && !db.stockLogs.some(l => l.id === logId)) {
+          db.stockLogs.unshift({
+            id: logId,
+            date: trx.date,
+            time: trx.time,
+            itemName: inv.name,
+            type: `Terjual POS (${trx.id} • ${menuNotes.join(', ')})`,
+            qty: totalUsed,
+            afterStock: inv.stock,
+            pic: currentUser.name
+          });
+        }
+      });
+
       saveDB();
-      
-      // Otomatis update / simpan pelanggan baru ke Master Database CRM
+
       const targetCrmName = rawCrmName || tableCust;
       upsertCrmCustomerRecord(targetCrmName, cleanPhone, total, true);
 
@@ -2020,7 +2030,7 @@
       const cb = window._voidCallback;
       window._voidPinBuffer = '';
       closeModal();
-      if (cb) cb();
+      if (cb) cb(authStaff);
       showToast(`Diotorisasi oleh ${authStaff.name}`);
     }
 
@@ -2190,11 +2200,66 @@
 
     function voidPaidTransaction(trxId) {
       const trx = db.transactions.find(t => t.id === trxId);
-      if (!trx) return;
-      openVoidAuthorizationModal(trx.id, `Void Nota Lunas (${formatRp(trx.total)})`, () => {
+      if (!trx || trx.status === 'CANCELLED') return;
+
+      openVoidAuthorizationModal(trx.id, `Void Nota Lunas (${formatRp(trx.total)})`, (authStaff) => {
         trx.status = 'CANCELLED';
+        const cancelDate = todayISO();
+        const cancelTime = nowTimeStr();
+        const picName = (authStaff && authStaff.name) || currentUser.name;
+        const aggregatedRestore = {};
+
+        (trx.items || []).forEach(it => {
+          const prod = db.products.find(p => p.id === it.id || p.sku === it.sku);
+          if (prod) {
+            prod.stock = (Number(prod.stock) || 0) + (Number(it.qty) || 0);
+            syncMasterEvent('UPSERT_PRODUCT', prod);
+
+            const recipeList = Array.isArray(it.recipe) && it.recipe.length > 0 ? it.recipe : (prod.recipe || []);
+            recipeList.forEach(r => {
+              const inv = db.inventory.find(i => i.code === r.code || i.name === r.name);
+              const restoreQty = Number(((Number(r.qty) || 0) * (Number(it.qty) || 0)).toFixed(3));
+              if (inv && restoreQty > 0) {
+                const key = inv.code || inv.name;
+                if (!aggregatedRestore[key]) {
+                  aggregatedRestore[key] = { inv, totalRestore: 0, menuNotes: [] };
+                }
+                aggregatedRestore[key].totalRestore = Number((aggregatedRestore[key].totalRestore + restoreQty).toFixed(3));
+                aggregatedRestore[key].menuNotes.push(`${it.name} x${it.qty}`);
+              }
+            });
+          }
+        });
+
+        Object.values(aggregatedRestore).forEach(({ inv, totalRestore, menuNotes }) => {
+          inv.stock = Number(((Number(inv.stock) || 0) + totalRestore).toFixed(3));
+          inv.lastOpname = cancelDate;
+          syncMasterEvent('UPSERT_INVENTORY', inv);
+
+          const voidLogId = `LOG-VOID-${trx.id}-${inv.code || inv.name.replace(/\s+/g, '_')}`;
+          if (Array.isArray(db.stockLogs) && !db.stockLogs.some(l => l.id === voidLogId)) {
+            db.stockLogs.unshift({
+              id: voidLogId,
+              date: cancelDate,
+              time: cancelTime,
+              itemName: inv.name,
+              type: `Batal Nota POS (${trx.id} • ${menuNotes.join(', ')})`,
+              qty: totalRestore,
+              afterStock: inv.stock,
+              pic: picName
+            });
+          }
+        });
+
         saveDB();
-        syncMasterEvent('PAID_TRX_CANCELLED', { id: trx.id });
+        syncMasterEvent('PAID_TRX_CANCELLED', {
+          id: trx.id,
+          date: cancelDate,
+          time: cancelTime,
+          cashier: currentUser.name,
+          authorizedBy: picName,
+          items: trx.items || []
+        });
         renderWorkspace();
       });
     }
@@ -3509,10 +3574,12 @@
 
           if (Array.isArray(json.openOrders)) {
             const now = Date.now();
-            db.openOrders = json.openOrders.filter(o => {
-              const closedAt = recentlyClosedOpenOrderIds[o.id];
-              return !closedAt || (now - closedAt) > 90000;
+            Object.keys(recentlyClosedOpenOrderIds).forEach(k => {
+              if ((now - recentlyClosedOpenOrderIds[k]) > 90000) {
+                delete recentlyClosedOpenOrderIds[k];
+              }
             });
+            db.openOrders = json.openOrders.filter(o => !recentlyClosedOpenOrderIds[o.id]);
           }
 
           saveDB();
