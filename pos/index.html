@@ -1900,15 +1900,38 @@
         const prod = db.products.find(p => p.id === it.id || p.sku === it.sku);
         if (prod) {
           prod.stock = Math.max(0, (Number(prod.stock) || 0) - it.qty);
+          syncMasterEvent('UPSERT_PRODUCT', prod);
+
           (prod.recipe || []).forEach(r => {
             const inv = db.inventory.find(i => i.code === r.code || i.name === r.name);
-            if (inv) {
-              inv.stock = Math.max(0, Number(((Number(inv.stock) || 0) - ((Number(r.qty) || 0) * it.qty)).toFixed(3)));
+            const usedQty = Number(((Number(r.qty) || 0) * it.qty).toFixed(3));
+            if (inv && usedQty > 0) {
+              inv.stock = Math.max(0, Number(((Number(inv.stock) || 0) - usedQty).toFixed(3)));
+              inv.lastOpname = trx.date;
+
+              // 1. Perbarui saldo Stok_Sistem di GUDANG_STOK agar tidak tertimpa auto-pull 25 detik
+              syncMasterEvent('UPSERT_INVENTORY', inv);
+
+              // 2. Catat riwayat pengurangan bahan baku ke LOG_STOK_GUDANG
+              const logEntry = {
+                id: 'LOG-' + Date.now().toString().slice(-6) + '-' + Math.floor(Math.random() * 90 + 10),
+                date: trx.date,
+                time: trx.time,
+                itemName: inv.name,
+                type: 'Terjual POS (' + trx.id + ' • ' + it.name + ' x' + it.qty + ')',
+                qty: usedQty,
+                afterStock: inv.stock,
+                pic: currentUser.name
+              };
+              if (Array.isArray(db.stockLogs)) db.stockLogs.unshift(logEntry);
+              syncMasterEvent('INVENTORY_UPDATED', logEntry);
             }
           });
         }
       });
 
+      saveDB();
+      
       // Otomatis update / simpan pelanggan baru ke Master Database CRM
       const targetCrmName = rawCrmName || tableCust;
       upsertCrmCustomerRecord(targetCrmName, cleanPhone, total, true);
