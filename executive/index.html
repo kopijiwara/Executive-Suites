@@ -912,29 +912,46 @@
       const trendEntries = Object.entries(dailySalesMap).sort((a, b) => a[0].localeCompare(b[0])).slice(-14);
       const maxTrendSales = Math.max(1, ...trendEntries.map(e => e[1]));
 
-      // 3. Agregasi per Brand & Varian Produk
+      // 3. Agregasi per Brand & Varian Produk (Termasuk % Management Fee & Porsi Beban Gaji)
+      const cfWagePeriod = db.cashflow
+        .filter(c => c.type === 'OUT' && inRange(c.date, bounds) && /gaji/i.test(`${c.category || ''} ${c.note || ''}`))
+        .reduce((s, c) => s + (c.amount || 0), 0);
+      const detectedPeriodWage = wageExpense > 0 ? wageExpense : cfWagePeriod;
+      const effectivePeriodWage = db.manualPeriodSalary !== null ? Number(db.manualPeriodSalary) : detectedPeriodWage;
+
+      let totalSalaryEligibleSales = 0;
       const brandMap = {};
       const variantMap = {};
       paidTrxs.forEach(t => {
         (t.items || []).forEach(it => {
           const b = it.brand || 'Kopi Jiwara';
-          if (!brandMap[b]) brandMap[b] = { qty: 0, sales: 0, hpp: 0 };
+          if (!brandMap[b]) brandMap[b] = { qty: 0, sales: 0, hpp: 0, commEligible: 0, salEligible: 0 };
+          const itemSales = it.price * it.qty;
           brandMap[b].qty += it.qty;
-          brandMap[b].sales += it.price * it.qty;
+          brandMap[b].sales += itemSales;
           brandMap[b].hpp += (it.cost || 0) * it.qty;
+          if (it.includeCommissionShare !== false) brandMap[b].commEligible += itemSales;
+          if (it.includeSalaryShare !== false) {
+            brandMap[b].salEligible += itemSales;
+            totalSalaryEligibleSales += itemSales;
+          }
 
           const v = it.name || 'Menu';
           if (!variantMap[v]) variantMap[v] = { brand: b, qty: 0, sales: 0, profit: 0 };
           variantMap[v].qty += it.qty;
-          variantMap[v].sales += it.price * it.qty;
+          variantMap[v].sales += itemSales;
           variantMap[v].profit += (it.price - (it.cost || 0)) * it.qty;
         });
       });
 
       const brandRows = Object.entries(brandMap).map(([brand, st]) => {
-        const profit = st.sales - st.hpp;
+        const cfg = (db.brandConfig && db.brandConfig[brand]) || { commissionPct: 10 };
+        const commPct = Number(cfg.commissionPct) || 0;
+        const commCut = Math.round(st.commEligible * (commPct / 100));
+        const salCut = totalSalaryEligibleSales > 0 ? Math.round((st.salEligible / totalSalaryEligibleSales) * effectivePeriodWage) : 0;
+        const profit = st.sales - st.hpp - commCut - salCut;
         const sharePct = grossSales > 0 ? Math.round((st.sales / grossSales) * 100) : 0;
-        return { brand, ...st, profit, sharePct, isProfit: profit >= 0 };
+        return { brand, ...st, commPct, commCut, salCut, profit, sharePct, isProfit: profit >= 0 };
       }).sort((a, b) => b.sales - a.sales);
       const maxBrandSales = Math.max(1, ...brandRows.map(r => r.sales));
 
@@ -1102,17 +1119,19 @@
 
             <div class="table-box" style="margin-top:12px;">
               <table class="compact-table">
-                <thead><tr><th>Brand</th><th>Kontribusi</th><th>Omzet</th><th>HPP</th><th>Laba</th><th>Status</th></tr></thead>
+                <thead><tr><th>Brand</th><th>Kontribusi</th><th>Omzet</th><th>HPP</th><th>Mgmt Fee</th><th>Porsi Gaji</th><th>Net Profit</th><th>Status</th></tr></thead>
                 <tbody>
                   ${brandRows.length === 0
-                    ? `<tr><td colspan="6" style="text-align:center;padding:16px;color:var(--text-muted);">Belum ada penjualan pada periode ini.</td></tr>`
+                    ? `<tr><td colspan="8" style="text-align:center;padding:16px;color:var(--text-muted);">Belum ada penjualan pada periode ini.</td></tr>`
                     : brandRows.map(r => `
                       <tr>
                         <td><strong>${esc(r.brand)}</strong></td>
                         <td><strong>${r.sharePct}%</strong></td>
                         <td>${formatRp(r.sales)}</td>
                         <td>${formatRp(r.hpp)}</td>
-                        <td><strong>${formatRp(r.profit)}</strong></td>
+                        <td style="color:#BE185D;">-${formatRp(r.commCut)} <span style="font-size:10px;opacity:0.8;">(${r.commPct}%)</span></td>
+                        <td style="color:#BE185D;">-${formatRp(r.salCut)}</td>
+                        <td><strong style="color:${r.isProfit ? '#065F46' : '#BE185D'};">${formatRp(r.profit)}</strong></td>
                         <td><span class="badge-pill ${r.isProfit ? 'badge-green' : 'badge-pink'}">${r.isProfit ? 'Untung' : 'Rugi'}</span></td>
                       </tr>
                     `).join('')}
