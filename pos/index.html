@@ -649,6 +649,7 @@
     // State Inventori & Paginasi
     let invSubtab = 'stok';
     let invTypeFilter = 'ALL';
+    let invStatusFilter = 'ALL';
     let invSearch = '';
     let invPage = 1;
     let invPageSize = 10;
@@ -2474,13 +2475,26 @@
     function renderInvStokSubtab(box) {
       const showHpp = canViewHppAndFullHistory();
       const q = invSearch.trim().toLowerCase();
-      const filtered = db.inventory.filter(i => {
-        const matchType = invTypeFilter === 'ALL'
-          || (invTypeFilter === 'PREBATCH' && i.itemType === 'PREBATCH')
-          || (invTypeFilter === 'RAW' && i.itemType !== 'PREBATCH');
-        const matchQ = !q || i.name.toLowerCase().includes(q) || i.code.toLowerCase().includes(q);
-        return matchType && matchQ;
-      });
+      const restockCount = db.inventory.filter(i => Number(i.stock) <= Number(i.minStock)).length;
+
+      const filtered = db.inventory
+        .filter(i => {
+          const isLow = Number(i.stock) <= Number(i.minStock);
+          const matchType = invTypeFilter === 'ALL'
+            || (invTypeFilter === 'PREBATCH' && i.itemType === 'PREBATCH')
+            || (invTypeFilter === 'RAW' && i.itemType !== 'PREBATCH');
+          const matchStatus = invStatusFilter === 'ALL'
+            || (invStatusFilter === 'RESTOCK' && isLow)
+            || (invStatusFilter === 'AMAN' && !isLow);
+          const matchQ = !q || i.name.toLowerCase().includes(q) || i.code.toLowerCase().includes(q);
+          return matchType && matchStatus && matchQ;
+        })
+        .sort((a, b) => {
+          const lowA = Number(a.stock) <= Number(a.minStock) ? 0 : 1;
+          const lowB = Number(b.stock) <= Number(b.minStock) ? 0 : 1;
+          if (lowA !== lowB) return lowA - lowB;
+          return String(a.code || '').localeCompare(String(b.code || ''));
+        });
 
       const totalPages = Math.max(1, Math.ceil(filtered.length / invPageSize));
       if (invPage > totalPages) invPage = totalPages;
@@ -2491,10 +2505,18 @@
         <div class="bento-card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
             <div>
-              <h3 style="margin:0;font-size:16px;">Stock Gudang &amp; Pre-Batch</h3>
-              <div style="font-size:12px;color:var(--text-muted);">Monitoring stok bahan mentah, packaging, dan hasil pre-batch.</div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <h3 style="margin:0;font-size:16px;">Stock Gudang &amp; Pre-Batch</h3>
+                ${restockCount > 0 ? `<span class="badge-pill badge-pink">${restockCount} Perlu Restock</span>` : `<span class="badge-pill badge-green">Semua Stok Aman</span>`}
+              </div>
+              <div style="font-size:12px;color:var(--text-muted);">Item dengan status <strong>Perlu Restock</strong> otomatis ditampilkan di urutan teratas.</div>
             </div>
             <div class="toolbar-controls">
+              <select class="styled-select" style="width:auto;" onchange="invStatusFilter=this.value;invPage=1;renderWorkspace();">
+                <option value="ALL" ${invStatusFilter === 'ALL' ? 'selected' : ''}>Semua Status</option>
+                <option value="RESTOCK" ${invStatusFilter === 'RESTOCK' ? 'selected' : ''}>Perlu Restock (${restockCount})</option>
+                <option value="AMAN" ${invStatusFilter === 'AMAN' ? 'selected' : ''}>Stok Aman</option>
+              </select>
               <select class="styled-select" style="width:auto;" onchange="invTypeFilter=this.value;invPage=1;renderWorkspace();">
                 <option value="ALL" ${invTypeFilter === 'ALL' ? 'selected' : ''}>Semua Jenis</option>
                 <option value="RAW" ${invTypeFilter === 'RAW' ? 'selected' : ''}>Bahan Mentah</option>
@@ -2522,7 +2544,7 @@
                   : pageRows.map(i => {
                     const low = Number(i.stock) <= Number(i.minStock);
                     return `
-                      <tr>
+                      <tr style="${low ? 'background:#FFF5F8;' : ''}">
                         <td><code>${esc(i.code)}</code></td>
                         <td><strong>${esc(i.name)}</strong></td>
                         <td><span class="badge-pill ${i.itemType === 'PREBATCH' ? 'badge-yellow' : 'badge-green'}">${i.itemType === 'PREBATCH' ? 'Pre-Batch' : 'Bahan Mentah'}</span></td>
