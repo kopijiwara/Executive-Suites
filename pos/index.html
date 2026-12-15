@@ -654,6 +654,15 @@
     let invPage = 1;
     let invPageSize = 10;
 
+    // State Audit Void & Riwayat Tutup Kasir (Khusus Super Admin / Owner / Manager)
+    let auditSubtab = 'closing';
+    let auditPeriod = 'TODAY';
+    let auditCustomStart = '';
+    let auditCustomEnd = '';
+    let auditSearch = '';
+    let auditPage = 1;
+    let auditPageSize = 10;
+    
     // State fleksibel modal Produksi Pre-Batch
     let activeBatchIngredientsDraft = [];
 
@@ -879,7 +888,12 @@
       }
       base.push(
         { id: 'inventory', label: 'Inventori' },
-        { id: 'attendance', label: 'Absensi' },
+        { id: 'attendance', label: 'Absensi' }
+      );
+      if (canViewHppAndFullHistory()) {
+        base.push({ id: 'audit', label: 'Audit & Closing' });
+      }
+      base.push(
         { id: 'closing', label: 'Keluar Kasir' },
         { id: 'settings', label: 'Pengaturan' }
       );
@@ -994,6 +1008,7 @@
       else if (activeTab === 'drawer') renderDrawerTab(area);
       else if (activeTab === 'inventory') renderInventoryTab(area);
       else if (activeTab === 'attendance') renderAttendanceTab(area);
+      else if (activeTab === 'audit') renderAuditAndClosingTab(area);
       else if (activeTab === 'closing') renderClosingTab(area);
       else if (activeTab === 'settings') renderSettingsTab(area);
     }
@@ -3157,6 +3172,23 @@
       lbl.style.color = diff === 0 ? '#065F46' : '#BE185D';
     }
 
+    function formatSoldProductsBulletList(rawSummary) {
+      const raw = String(rawSummary || '').trim();
+      if (!raw || raw === '-' || raw.toLowerCase() === 'tidak ada item') {
+        return '• Tidak ada produk terjual';
+      }
+      const items = raw.includes('\n') ? raw.split('\n') : raw.split(/,\s*/);
+      return items
+        .map(item => item.trim())
+        .filter(Boolean)
+        .map(item => {
+          const clean = item.replace(/^[•\-*]\s*/, '');
+          const normalized = clean.replace(/\s*\((\d+x)\)$/i, ': $1');
+          return `• ${normalized}`;
+        })
+        .join('\n');
+    }
+
     function buildShiftProductSummary() {
       const shiftTrxs = db.shift.isOpen
         ? db.transactions.filter(t => t.status === 'PAID' && isRecordInActiveShift(t))
@@ -3165,36 +3197,63 @@
       shiftTrxs.forEach(t => (t.items || []).forEach(it => {
         map[it.name] = (map[it.name] || 0) + it.qty;
       }));
-      return Object.entries(map).map(([k, v]) => `${k}: ${v}x`).join(', ') || 'Tidak ada item';
+      return Object.entries(map).map(([k, v]) => `• ${k}: ${v}x`).join('\n') || '• Tidak ada produk terjual';
+    }
+
+    function buildClosingWhatsAppMessage(cl) {
+      const outletTitle = (db.settings.outletName || 'KOPI JIWARA').toUpperCase();
+      const productListText = formatSoldProductsBulletList(cl.productSummary);
+      return [
+        `*LAPORAN TUTUP KASIR — ${outletTitle}*`,
+        `Tanggal: ${cl.date} ${cl.time}`,
+        `Kasir: ${cl.cashier}`,
+        `-----------------------------`,
+        `*RINCIAN PENJUALAN:*`,
+        `• Tunai (Cash): ${formatRp(cl.cashSales)}`,
+        `• QRIS: ${formatRp(cl.qrisSales)}`,
+        `• Transfer: ${formatRp(cl.transferSales)}`,
+        `• Online Food: ${formatRp(cl.onlineSales)}`,
+        `*Total Omzet: ${formatRp(cl.totalSales)}*`,
+        `-----------------------------`,
+        `*REKAP UANG LACI:*`,
+        `• Modal Awal: ${formatRp(cl.openingCash)}`,
+        `• Kas Masuk: +${formatRp(cl.cashIn || 0)}`,
+        `• Kas Keluar/Setoran: -${formatRp(cl.cashOut || 0)}`,
+        `• Ekspektasi Laci: ${formatRp(cl.expectedCash)}`,
+        `• Uang Fisik Aktual: ${formatRp(cl.actualCash)}`,
+        `• Selisih Laci: ${formatRp(cl.diff)}`,
+        `-----------------------------`,
+        `*PRODUK TERJUAL:*`,
+        productListText
+      ].join('\n');
     }
 
     function sendClosingReportWhatsApp(openingCash, cashSales, nonCashSales, cashIn, cashOut, expectedCash) {
       const actualCash = Number(document.getElementById('closingActualCash').value) || 0;
-      const diff = actualCash - expectedCash;
-      const shiftTrxs = db.shift.isOpen ? db.transactions.filter(t => t.status === 'PAID' && isRecordInActiveShift(t)) : db.transactions.filter(t => t.date === todayISO() && t.status === 'PAID');
+      const shiftTrxs = db.shift.isOpen
+        ? db.transactions.filter(t => t.status === 'PAID' && isRecordInActiveShift(t))
+        : db.transactions.filter(t => t.date === todayISO() && t.status === 'PAID');
       const qrisSum = shiftTrxs.filter(t => t.paymentMethod === 'QRIS').reduce((s, t) => s + t.total, 0);
       const trfSum = shiftTrxs.filter(t => t.paymentMethod === 'Transfer').reduce((s, t) => s + t.total, 0);
       const onlSum = shiftTrxs.filter(t => t.paymentMethod === 'Online Food').reduce((s, t) => s + t.total, 0);
 
-      const msg = [
-        `*LAPORAN TUTUP KASIR — ${db.settings.outletName}*`,
-        `Tanggal: ${todayISO()} ${nowTimeStr()}`,
-        `Kasir: ${currentUser.name}`,
-        `-----------------------------`,
-        `• Tunai (Cash): ${formatRp(cashSales)}`,
-        `• QRIS: ${formatRp(qrisSum)}`,
-        `• Transfer: ${formatRp(trfSum)}`,
-        `• Online Food: ${formatRp(onlSum)}`,
-        `*Total Omzet: ${formatRp(cashSales + nonCashSales)}*`,
-        `-----------------------------`,
-        `• Modal Awal: ${formatRp(openingCash)}`,
-        `• Kas Masuk / Keluar: +${formatRp(cashIn)} / -${formatRp(cashOut)}`,
-        `• Ekspektasi Laci: ${formatRp(expectedCash)}`,
-        `• Uang Fisik: ${formatRp(actualCash)}`,
-        `• Selisih: ${formatRp(diff)}`,
-        `-----------------------------`,
-        `Produk Terjual: ${buildShiftProductSummary()}`
-      ].join('\n');
+      const msg = buildClosingWhatsAppMessage({
+        date: todayISO(),
+        time: nowTimeStr(),
+        cashier: currentUser.name,
+        cashSales,
+        qrisSales: qrisSum,
+        transferSales: trfSum,
+        onlineSales: onlSum,
+        totalSales: cashSales + nonCashSales,
+        openingCash,
+        cashIn,
+        cashOut,
+        expectedCash,
+        actualCash,
+        diff: actualCash - expectedCash,
+        productSummary: buildShiftProductSummary()
+      });
       window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
     }
 
@@ -3206,6 +3265,10 @@
       }
       const actualCash = Number(document.getElementById('closingActualCash').value) || 0;
       const shiftTrxs = db.shift.isOpen ? db.transactions.filter(t => t.status === 'PAID' && isRecordInActiveShift(t)) : db.transactions.filter(t => t.date === todayISO() && t.status === 'PAID');
+      const shiftLogs = db.shift.isOpen ? db.cashflow.filter(c => isRecordInActiveShift(c)) : db.cashflow.filter(c => c.date === todayISO());
+      const cashIn = shiftLogs.filter(c => c.type === 'IN').reduce((s, c) => s + c.amount, 0);
+      const cashOut = shiftLogs.filter(c => c.type === 'OUT').reduce((s, c) => s + c.amount, 0);
+
       const closingRecord = {
         id: 'CLS-' + Date.now().toString().slice(-6),
         shiftId: getActiveShiftId(),
@@ -3213,6 +3276,8 @@
         time: nowTimeStr(),
         cashier: currentUser.name,
         openingCash,
+        cashIn,
+        cashOut,
         cashSales,
         qrisSales: shiftTrxs.filter(t => t.paymentMethod === 'QRIS').reduce((s, t) => s + t.total, 0),
         transferSales: shiftTrxs.filter(t => t.paymentMethod === 'Transfer').reduce((s, t) => s + t.total, 0),
@@ -3223,6 +3288,207 @@
         diff: actualCash - expectedCash,
         productSummary: buildShiftProductSummary()
       };
+      db.closingHistory.unshift(closingRecord);
+      db.shift = { isOpen: false, shiftId: '', openedBy: '', openedAt: '', openingCash: 0 };
+      saveDB();
+      syncMasterEvent('SHIFT_CLOSED', closingRecord);
+      activeTab = 'pos';
+      savePosSession(currentUser, activeTab);
+      renderNavBar();
+      renderWorkspace();
+      showToast('Shift berhasil ditutup! Silakan buka shift baru untuk kasir berikutnya.');
+    }
+
+    // ==================== TAB KHUSUS ADMIN/OWNER/MANAGER: AUDIT VOID & RIWAYAT TUTUP KASIR ====================
+    function renderAuditAndClosingTab(area) {
+      if (!canViewHppAndFullHistory()) {
+        area.innerHTML = `<div class="bento-card" style="text-align:center;padding:24px;">Akses khusus Super Admin, Owner, dan Manager.</div>`;
+        return;
+      }
+      const range = getDateRangeForPeriod(auditPeriod, auditCustomStart, auditCustomEnd);
+      const q = auditSearch.trim().toLowerCase();
+
+      const periodClosing = (db.closingHistory || []).filter(c => isDateInRange(c.date, range));
+      const periodAudit = (db.auditLogs || []).filter(a => isDateInRange(a.date, range));
+
+      const filteredClosing = periodClosing.filter(c =>
+        !q || (c.id || '').toLowerCase().includes(q) || (c.cashier || '').toLowerCase().includes(q) || (c.productSummary || '').toLowerCase().includes(q)
+      );
+      const filteredAudit = periodAudit.filter(a =>
+        !q || (a.orderId || '').toLowerCase().includes(q) || (a.itemName || '').toLowerCase().includes(q) || (a.cashier || '').toLowerCase().includes(q) || (a.authorizedBy || '').toLowerCase().includes(q) || (a.reason || '').toLowerCase().includes(q)
+      );
+
+      const activeList = auditSubtab === 'closing' ? filteredClosing : filteredAudit;
+      const totalPages = Math.max(1, Math.ceil(activeList.length / auditPageSize));
+      if (auditPage > totalPages) auditPage = totalPages;
+      const startIdx = (auditPage - 1) * auditPageSize;
+      const pageRows = activeList.slice(startIdx, startIdx + auditPageSize);
+
+      const totalClosingOmzet = periodClosing.reduce((s, c) => s + (Number(c.totalSales) || 0), 0);
+      const totalClosingDiff = periodClosing.reduce((s, c) => s + (Number(c.diff) || 0), 0);
+
+      area.innerHTML = `
+        <div class="subtab-bar no-scroll">
+          <button class="subtab-btn ${auditSubtab === 'closing' ? 'active' : ''}" onclick="auditSubtab='closing';auditPage=1;renderWorkspace();">Riwayat Tutup Kasir (${periodClosing.length})</button>
+          <button class="subtab-btn ${auditSubtab === 'void' ? 'active' : ''}" onclick="auditSubtab='void';auditPage=1;renderWorkspace();">Audit Void &amp; Pembatalan (${periodAudit.length})</button>
+        </div>
+
+        <div class="bento-grid-4" style="margin-bottom:14px;">
+          <div class="kpi-tile dark">
+            <div class="kpi-label">Total Omzet Closing</div>
+            <div class="kpi-value">${formatRp(totalClosingOmzet)}</div>
+            <div class="kpi-sub">${esc(range.label)}</div>
+          </div>
+          <div class="kpi-tile">
+            <div class="kpi-label">Jumlah Shift Closing</div>
+            <div class="kpi-value">${periodClosing.length} Shift</div>
+          </div>
+          <div class="kpi-tile yellow">
+            <div class="kpi-label">Akumulasi Selisih Laci</div>
+            <div class="kpi-value" style="color:${totalClosingDiff === 0 ? '#065F46' : '#BE185D'};">${formatRp(totalClosingDiff)}</div>
+          </div>
+          <div class="kpi-tile pink">
+            <div class="kpi-label">Total Kejadian Void</div>
+            <div class="kpi-value">${periodAudit.length} Void</div>
+          </div>
+        </div>
+
+        <div class="bento-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+            <div>
+              <h3 style="margin:0;font-size:16px;">${auditSubtab === 'closing' ? 'Record Tutup Kasir (Closing Shift)' : 'Log Audit Void & Otorisasi Pembatalan'}</h3>
+              <div style="font-size:11.5px;color:var(--text-muted);">Periode aktif: <strong>${esc(range.label)}</strong></div>
+            </div>
+            <div class="toolbar-controls">
+              <select class="styled-select" style="width:auto;" onchange="auditPeriod=this.value;if(this.value==='CUSTOM'&&!auditCustomStart){auditCustomStart=todayISO();auditCustomEnd=todayISO();}auditPage=1;renderWorkspace();">
+                <option value="TODAY" ${auditPeriod === 'TODAY' ? 'selected' : ''}>Hari Ini</option>
+                <option value="YESTERDAY" ${auditPeriod === 'YESTERDAY' ? 'selected' : ''}>Kemarin</option>
+                <option value="THIS_WEEK" ${auditPeriod === 'THIS_WEEK' ? 'selected' : ''}>Minggu Ini</option>
+                <option value="THIS_MONTH" ${auditPeriod === 'THIS_MONTH' ? 'selected' : ''}>Bulan Ini</option>
+                <option value="CUSTOM" ${auditPeriod === 'CUSTOM' ? 'selected' : ''}>Custom Date</option>
+              </select>
+              ${auditPeriod === 'CUSTOM' ? `
+                <input type="date" class="styled-input" style="width:auto;" value="${esc(auditCustomStart || todayISO())}" onchange="auditCustomStart=this.value;if(!auditCustomEnd||auditCustomEnd<this.value)auditCustomEnd=this.value;auditPage=1;renderWorkspace();" />
+                <span style="font-size:11px;font-weight:800;color:var(--text-muted);flex:0 0 auto;">s/d</span>
+                <input type="date" class="styled-input" style="width:auto;" value="${esc(auditCustomEnd || auditCustomStart || todayISO())}" onchange="auditCustomEnd=this.value;auditPage=1;renderWorkspace();" />
+              ` : ''}
+              <input type="text" class="styled-input" style="width:175px;" placeholder="Cari kasir / ID / item..." value="${esc(auditSearch)}" oninput="auditSearch=this.value;auditPage=1;renderWorkspace();" />
+              <select class="styled-select" style="width:auto;" onchange="auditPageSize=Number(this.value);auditPage=1;renderWorkspace();">
+                ${[10, 20, 30, 50].map(sz => `<option value="${sz}" ${auditPageSize === sz ? 'selected' : ''}>${sz} baris</option>`).join('')}
+              </select>
+            </div>
+          </div>
+
+          ${auditSubtab === 'closing' ? `
+            <div class="table-box">
+              <table class="compact-table">
+                <thead>
+                  <tr>
+                    <th>ID Closing</th><th>Waktu</th><th>Kasir</th><th>Total Omzet</th>
+                    <th>Ekspektasi Laci</th><th>Uang Fisik</th><th>Selisih</th><th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${pageRows.length === 0
+                    ? `<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--text-muted);">Belum ada record tutup kasir pada periode ini.</td></tr>`
+                    : pageRows.map(c => `
+                      <tr>
+                        <td><strong>${esc(c.id)}</strong></td>
+                        <td style="white-space:nowrap;">${esc(c.date)} ${esc(c.time)}</td>
+                        <td><strong>${esc(c.cashier)}</strong></td>
+                        <td style="white-space:nowrap;"><strong>${formatRp(c.totalSales)}</strong></td>
+                        <td style="white-space:nowrap;">${formatRp(c.expectedCash)}</td>
+                        <td style="white-space:nowrap;">${formatRp(c.actualCash)}</td>
+                        <td style="white-space:nowrap;"><span class="badge-pill ${Number(c.diff) === 0 ? 'badge-green' : 'badge-pink'}">${formatRp(c.diff)}</span></td>
+                        <td style="white-space:nowrap;">
+                          <button class="btn btn-dark btn-sm" onclick="sendHistoryClosingWa('${esc(c.id)}')">Kirim WA</button>
+                          <button class="btn btn-yellow btn-sm" onclick="printClosingRecord('${esc(c.id)}')">Cetak</button>
+                        </td>
+                      </tr>
+                    `).join('')}
+                </tbody>
+              </table>
+            </div>
+          ` : `
+            <div class="table-box">
+              <table class="compact-table">
+                <thead>
+                  <tr>
+                    <th>ID Audit</th><th>Waktu</th><th>No. Order / Nota</th><th>Item / Tindakan Void</th>
+                    <th>Kasir</th><th>Otorisasi PIN</th><th>Alasan</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  ${pageRows.length === 0
+                    ? `<tr><td colspan="7" style="text-align:center;padding:20px;color:var(--text-muted);">Tidak ada catatan audit void pada periode ini.</td></tr>`
+                    : pageRows.map(a => `
+                      <tr>
+                        <td><code>${esc(a.id)}</code></td>
+                        <td style="white-space:nowrap;">${esc(a.date)} ${esc(a.time)}</td>
+                        <td><strong>${esc(a.orderId)}</strong></td>
+                        <td>${esc(a.itemName)}</td>
+                        <td>${esc(a.cashier)}</td>
+                        <td><span class="badge-pill badge-yellow">${esc(a.authorizedBy)}</span></td>
+                        <td>${esc(a.reason)}</td>
+                      </tr>
+                    `).join('')}
+                </tbody>
+              </table>
+            </div>
+          `}
+
+          <div class="pagination-bar">
+            <span>Menampilkan ${activeList.length === 0 ? 0 : startIdx + 1}–${Math.min(activeList.length, startIdx + auditPageSize)} dari ${activeList.length} data</span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button class="btn btn-soft btn-sm" ${auditPage <= 1 ? 'disabled' : ''} onclick="auditPage--;renderWorkspace();">Sebelumnya</button>
+              <span>Hal ${auditPage} / ${totalPages}</span>
+              <button class="btn btn-soft btn-sm" ${auditPage >= totalPages ? 'disabled' : ''} onclick="auditPage++;renderWorkspace();">Selanjutnya</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    function sendHistoryClosingWa(closingId) {
+      const cl = (db.closingHistory || []).find(c => c.id === closingId);
+      if (!cl) return showToast('Data closing tidak ditemukan!', true);
+      const msg = buildClosingWhatsAppMessage(cl);
+      window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank');
+    }
+
+    function printClosingRecord(closingId) {
+      const cl = (db.closingHistory || []).find(c => c.id === closingId);
+      if (!cl) return showToast('Data closing tidak ditemukan!', true);
+      const prodLines = formatSoldProductsBulletList(cl.productSummary)
+        .replace(/• /g, '- ');
+      const lines = [
+        (db.settings.outletName || 'KOPI JIWARA').toUpperCase(),
+        '=== LAPORAN TUTUP KASIR ===',
+        `ID   : ${cl.id}`,
+        `Waktu: ${cl.date} ${cl.time}`,
+        `Kasir: ${cl.cashier}`,
+        '--------------------------------',
+        'RINCIAN PENJUALAN:',
+        `Tunai (Cash) : ${formatRp(cl.cashSales)}`,
+        `QRIS         : ${formatRp(cl.qrisSales)}`,
+        `Transfer     : ${formatRp(cl.transferSales)}`,
+        `Online Food  : ${formatRp(cl.onlineSales)}`,
+        `TOTAL OMZET  : ${formatRp(cl.totalSales)}`,
+        '--------------------------------',
+        'REKAP UANG LACI:',
+        `Modal Awal   : ${formatRp(cl.openingCash)}`,
+        `Kas Masuk    : +${formatRp(cl.cashIn || 0)}`,
+        `Kas Keluar   : -${formatRp(cl.cashOut || 0)}`,
+        `Ekspektasi   : ${formatRp(cl.expectedCash)}`,
+        `Uang Fisik   : ${formatRp(cl.actualCash)}`,
+        `Selisih Laci : ${formatRp(cl.diff)}`,
+        '--------------------------------',
+        'PRODUK TERJUAL:',
+        prodLines,
+        '--------------------------------'
+      ];
+      sendTextToPrinter(lines.join('\n'));
+    }
       db.closingHistory.unshift(closingRecord);
       db.shift = { isOpen: false, shiftId: '', openedBy: '', openedAt: '', openingCash: 0 };
       saveDB();
