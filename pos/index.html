@@ -1001,6 +1001,11 @@
       ).join('');
     }
     function renderWorkspace() {
+      const activeEl = document.activeElement;
+      const focusedId = (activeEl && activeEl.id && (activeEl.tagName === 'INPUT' || activeEl.tagName === 'TEXTAREA')) ? activeEl.id : '';
+      const selStart = focusedId && typeof activeEl.selectionStart === 'number' ? activeEl.selectionStart : null;
+      const selEnd = focusedId && typeof activeEl.selectionEnd === 'number' ? activeEl.selectionEnd : null;
+
       updateTopBarHeader();
       const area = document.getElementById('workspaceArea');
       if (activeTab === 'pos') renderPosTab(area);
@@ -1011,6 +1016,16 @@
       else if (activeTab === 'audit') renderAuditAndClosingTab(area);
       else if (activeTab === 'closing') renderClosingTab(area);
       else if (activeTab === 'settings') renderSettingsTab(area);
+
+      if (focusedId) {
+        const nextEl = document.getElementById(focusedId);
+        if (nextEl) {
+          nextEl.focus({ preventScroll: true });
+          if (selStart !== null && typeof nextEl.setSelectionRange === 'function') {
+            try { nextEl.setSelectionRange(selStart, selEnd); } catch (e) {}
+          }
+        }
+      }
     }
 
     // ==================== SHIFT ISOLATION HELPERS ====================
