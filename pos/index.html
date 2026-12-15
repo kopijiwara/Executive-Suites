@@ -3489,16 +3489,6 @@
       ];
       sendTextToPrinter(lines.join('\n'));
     }
-      db.closingHistory.unshift(closingRecord);
-      db.shift = { isOpen: false, shiftId: '', openedBy: '', openedAt: '', openingCash: 0 };
-      saveDB();
-      syncMasterEvent('SHIFT_CLOSED', closingRecord);
-      activeTab = 'pos';
-      savePosSession(currentUser, activeTab);
-      renderNavBar();
-      renderWorkspace();
-      showToast('Shift berhasil ditutup! Silakan buka shift baru untuk kasir berikutnya.');
-    }
 
     // ==================== TAB 7: PENGATURAN POS ====================
     function renderSettingsTab(area) {
