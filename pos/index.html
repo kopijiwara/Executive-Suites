@@ -1247,7 +1247,7 @@
           <!-- KOLOM KIRI: TABEL PRODUK / KATALOG MENU -->
           <div class="bento-card">
             <div class="pos-search-bar">
-              <input type="text" class="styled-input pos-search-input" placeholder="Cari menu / SKU..." value="${esc(posSearch)}" oninput="posSearch=this.value;renderWorkspace();" />
+              <input id="posMenuSearchInput" type="text" class="styled-input pos-search-input" placeholder="Cari menu / SKU..." value="${esc(posSearch)}" oninput="posSearch=this.value;renderWorkspace();" />
               <button class="btn btn-yellow" onclick="openActiveOrdersModal()">
                 Order Aktif (${db.openOrders.length})
               </button>
@@ -2147,7 +2147,7 @@
                 <option value="PAID" ${salesFilterStatus === 'PAID' ? 'selected' : ''}>Lunas (PAID)</option>
                 <option value="CANCELLED" ${salesFilterStatus === 'CANCELLED' ? 'selected' : ''}>Dibatalkan</option>
               </select>
-              <input type="text" class="styled-input" style="width:170px;" placeholder="Cari nota / pelanggan..." value="${esc(salesSearch)}" oninput="salesSearch=this.value;salesPage=1;renderWorkspace();" />
+              <input id="posSalesSearchInput" type="text" class="styled-input" style="width:170px;" placeholder="Cari nota / pelanggan..." value="${esc(salesSearch)}" oninput="salesSearch=this.value;salesPage=1;renderWorkspace();" />
               <select class="styled-select" style="width:auto;" onchange="salesPageSize=Number(this.value);salesPage=1;renderWorkspace();">
                 ${[10, 20, 30, 50].map(sz => `<option value="${sz}" ${salesPageSize === sz ? 'selected' : ''}>${sz} baris</option>`).join('')}
               </select>
@@ -2552,7 +2552,7 @@
                 <option value="RAW" ${invTypeFilter === 'RAW' ? 'selected' : ''}>Bahan Mentah</option>
                 <option value="PREBATCH" ${invTypeFilter === 'PREBATCH' ? 'selected' : ''}>Pre-Batch</option>
               </select>
-              <input type="text" class="styled-input" style="width:160px;" placeholder="Cari bahan..." value="${esc(invSearch)}" oninput="invSearch=this.value;invPage=1;renderWorkspace();" />
+              <input id="posInvSearchInput" type="text" class="styled-input" style="width:160px;" placeholder="Cari bahan..." value="${esc(invSearch)}" oninput="invSearch=this.value;invPage=1;renderWorkspace();" />
               <select class="styled-select" style="width:auto;" onchange="invPageSize=Number(this.value);invPage=1;renderWorkspace();">
                 ${[10, 20, 30, 50].map(sz => `<option value="${sz}" ${invPageSize === sz ? 'selected' : ''}>${sz} baris</option>`).join('')}
               </select>
@@ -3387,7 +3387,7 @@
                 <span style="font-size:11px;font-weight:800;color:var(--text-muted);flex:0 0 auto;">s/d</span>
                 <input type="date" class="styled-input" style="width:auto;" value="${esc(auditCustomEnd || auditCustomStart || todayISO())}" onchange="auditCustomEnd=this.value;auditPage=1;renderWorkspace();" />
               ` : ''}
-              <input type="text" class="styled-input" style="width:175px;" placeholder="Cari kasir / ID / item..." value="${esc(auditSearch)}" oninput="auditSearch=this.value;auditPage=1;renderWorkspace();" />
+              <input id="posAuditSearchInput" type="text" class="styled-input" style="width:175px;" placeholder="Cari kasir / ID / item..." value="${esc(auditSearch)}" oninput="auditSearch=this.value;auditPage=1;renderWorkspace();" />
               <select class="styled-select" style="width:auto;" onchange="auditPageSize=Number(this.value);auditPage=1;renderWorkspace();">
                 ${[10, 20, 30, 50].map(sz => `<option value="${sz}" ${auditPageSize === sz ? 'selected' : ''}>${sz} baris</option>`).join('')}
               </select>
