@@ -164,6 +164,8 @@
       cursor: pointer; white-space: nowrap;
     }
     .subtab-btn.active { background: var(--green-deep); color: #fff; border-color: var(--green-deep); }
+    .toolbar-controls { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .pagination-bar { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 10px; font-size: 12px; color: var(--text-muted); font-weight: 700; }
     .table-box { overflow-x: auto; border-radius: 14px; border: 1px solid var(--border-glass); background: #fff; max-width: 100%; }
     .compact-table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
     .compact-table th {
@@ -414,6 +416,11 @@
 
     // Subtab State
     let opsSubtab = 'overview';
+    let execInvStatusFilter = 'ALL';
+    let execInvTypeFilter = 'ALL';
+    let execInvSearch = '';
+    let execInvPage = 1;
+    let execInvPageSize = 10;
     let closingFilterStart = '', closingFilterEnd = '';
     let finSubtab = 'pnl';
     let finPeriod = 'THIS_MONTH';
@@ -1809,12 +1816,42 @@
 
     // ---- INVENTORI & PRE-BATCH (TERPISAH ANTARA TAMBAH BAHAN BAKU & TAMBAH PRODUK PRE-BATCH MULTI-BAHAN) ----
     function renderOpsInventory(box) {
+      const q = execInvSearch.trim().toLowerCase();
+      const restockCount = db.inventory.filter(i => Number(i.stock) <= Number(i.minStock)).length;
+
+      const filtered = db.inventory
+        .filter(i => {
+          const isLow = Number(i.stock) <= Number(i.minStock);
+          const matchType = execInvTypeFilter === 'ALL'
+            || (execInvTypeFilter === 'PREBATCH' && i.itemType === 'PREBATCH')
+            || (execInvTypeFilter === 'RAW' && i.itemType !== 'PREBATCH');
+          const matchStatus = execInvStatusFilter === 'ALL'
+            || (execInvStatusFilter === 'RESTOCK' && isLow)
+            || (execInvStatusFilter === 'AMAN' && !isLow);
+          const matchQ = !q || i.name.toLowerCase().includes(q) || i.code.toLowerCase().includes(q);
+          return matchType && matchStatus && matchQ;
+        })
+        .sort((a, b) => {
+          const lowA = Number(a.stock) <= Number(a.minStock) ? 0 : 1;
+          const lowB = Number(b.stock) <= Number(b.minStock) ? 0 : 1;
+          if (lowA !== lowB) return lowA - lowB;
+          return String(a.code || '').localeCompare(String(b.code || ''));
+        });
+
+      const totalPages = Math.max(1, Math.ceil(filtered.length / execInvPageSize));
+      if (execInvPage > totalPages) execInvPage = totalPages;
+      const startIdx = (execInvPage - 1) * execInvPageSize;
+      const pageRows = filtered.slice(startIdx, startIdx + execInvPageSize);
+
       box.innerHTML = `
         <div class="bento-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:12px;">
             <div>
-              <h3 style="margin:0;font-size:16px;">Inventori Bahan Baku &amp; Produk Pre-Batch</h3>
-              <div style="font-size:12px;color:var(--text-muted);">Pemisahan antara master bahan mentah dan formula produk Pre-Batch multi-bahan (Creamer Cair, Simple Syrup, Sambal, Nasi, Espresso Base, dll).</div>
+              <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                <h3 style="margin:0;font-size:16px;">Inventori Bahan Baku &amp; Produk Pre-Batch</h3>
+                ${restockCount > 0 ? `<span class="badge-pill badge-pink">${restockCount} Perlu Restock</span>` : `<span class="badge-pill badge-green">Semua Stok Aman</span>`}
+              </div>
+              <div style="font-size:12px;color:var(--text-muted);">Item dengan status <strong>Perlu Restock</strong> otomatis ditampilkan di urutan teratas.</div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
               <button class="btn btn-dark" onclick="openExecAddRawMaterialModal()">+ Tambah Bahan Baku</button>
@@ -1822,24 +1859,55 @@
             </div>
           </div>
 
+          <div class="toolbar-controls" style="margin-bottom:12px;">
+            <select class="styled-select" style="width:auto;" onchange="execInvStatusFilter=this.value;execInvPage=1;renderWorkspace();">
+              <option value="ALL" ${execInvStatusFilter === 'ALL' ? 'selected' : ''}>Semua Status</option>
+              <option value="RESTOCK" ${execInvStatusFilter === 'RESTOCK' ? 'selected' : ''}>Perlu Restock (${restockCount})</option>
+              <option value="AMAN" ${execInvStatusFilter === 'AMAN' ? 'selected' : ''}>Stok Aman</option>
+            </select>
+            <select class="styled-select" style="width:auto;" onchange="execInvTypeFilter=this.value;execInvPage=1;renderWorkspace();">
+              <option value="ALL" ${execInvTypeFilter === 'ALL' ? 'selected' : ''}>Semua Jenis</option>
+              <option value="RAW" ${execInvTypeFilter === 'RAW' ? 'selected' : ''}>Bahan Baku</option>
+              <option value="PREBATCH" ${execInvTypeFilter === 'PREBATCH' ? 'selected' : ''}>Pre-Batch</option>
+            </select>
+            <input type="text" class="styled-input" style="width:180px;" placeholder="Cari kode / nama bahan..." value="${esc(execInvSearch)}" oninput="execInvSearch=this.value;execInvPage=1;renderWorkspace();" />
+            <select class="styled-select" style="width:auto;" onchange="execInvPageSize=Number(this.value);execInvPage=1;renderWorkspace();">
+              ${[10, 20, 30, 50].map(sz => `<option value="${sz}" ${execInvPageSize === sz ? 'selected' : ''}>${sz} baris</option>`).join('')}
+            </select>
+          </div>
+
           <div class="table-box">
             <table class="compact-table">
               <thead><tr><th>Kode</th><th>Nama Bahan / Pre-Batch</th><th>Jenis</th><th>Stok</th><th>Min. Stok</th><th>HPP / Satuan</th><th>Status</th><th>Aksi</th></tr></thead>
               <tbody>
-                ${db.inventory.map(i => `
-                  <tr>
-                    <td><code>${esc(i.code)}</code></td>
-                    <td><strong>${esc(i.name)}</strong></td>
-                    <td><span class="badge-pill ${i.itemType === 'PREBATCH' ? 'badge-yellow' : 'badge-green'}">${i.itemType === 'PREBATCH' ? 'Pre-Batch' : 'Bahan Baku'}</span></td>
-                    <td><strong>${i.stock} ${esc(i.unit)}</strong></td>
-                    <td>${i.minStock} ${esc(i.unit)}</td>
-                    <td>${formatRp(i.costPerUnit)}</td>
-                    <td><span class="badge-pill ${Number(i.stock) <= Number(i.minStock) ? 'badge-pink' : 'badge-green'}">${Number(i.stock) <= Number(i.minStock) ? 'Perlu Restock' : 'Aman'}</span></td>
-                    <td><button class="btn btn-soft btn-sm" onclick="openExecEditInvModal('${esc(i.code)}')">Edit</button></td>
-                  </tr>
-                `).join('')}
+                ${pageRows.length === 0
+                  ? `<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--text-muted);">Tidak ada item inventori yang cocok dengan filter.</td></tr>`
+                  : pageRows.map(i => {
+                    const low = Number(i.stock) <= Number(i.minStock);
+                    return `
+                      <tr style="${low ? 'background:#FFF5F8;' : ''}">
+                        <td><code>${esc(i.code)}</code></td>
+                        <td><strong>${esc(i.name)}</strong></td>
+                        <td><span class="badge-pill ${i.itemType === 'PREBATCH' ? 'badge-yellow' : 'badge-green'}">${i.itemType === 'PREBATCH' ? 'Pre-Batch' : 'Bahan Baku'}</span></td>
+                        <td style="white-space:nowrap;"><strong>${i.stock} ${esc(i.unit)}</strong></td>
+                        <td style="white-space:nowrap;">${i.minStock} ${esc(i.unit)}</td>
+                        <td style="white-space:nowrap;">${formatRp(i.costPerUnit)}</td>
+                        <td><span class="badge-pill ${low ? 'badge-pink' : 'badge-green'}">${low ? 'Perlu Restock' : 'Aman'}</span></td>
+                        <td style="white-space:nowrap;"><button class="btn btn-soft btn-sm" onclick="openExecEditInvModal('${esc(i.code)}')">Edit</button></td>
+                      </tr>
+                    `;
+                  }).join('')}
               </tbody>
             </table>
+          </div>
+
+          <div class="pagination-bar">
+            <span>Menampilkan ${filtered.length === 0 ? 0 : startIdx + 1}–${Math.min(filtered.length, startIdx + execInvPageSize)} dari ${filtered.length} item</span>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <button class="btn btn-soft btn-sm" ${execInvPage <= 1 ? 'disabled' : ''} onclick="execInvPage--;renderWorkspace();">Sebelumnya</button>
+              <span>Hal ${execInvPage} / ${totalPages}</span>
+              <button class="btn btn-soft btn-sm" ${execInvPage >= totalPages ? 'disabled' : ''} onclick="execInvPage++;renderWorkspace();">Berikutnya</button>
+            </div>
           </div>
         </div>
 
