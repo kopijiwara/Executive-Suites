@@ -100,11 +100,20 @@
     .pin-dot.filled { background: var(--green-deep); transform: scale(1.1); }
     .numpad-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
     .numpad-btn {
-      padding: 12px 0; border-radius: 14px; border: 1.5px solid var(--border-glass);
+      padding: 13px 0; border-radius: 14px; border: 1.5px solid var(--border-glass);
       background: #F8FAF9; font-family: inherit; font-size: 18px; font-weight: 900;
       color: var(--green-deep); cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+      outline: none;
     }
-    .numpad-btn:active { background: var(--yellow); }
+    .numpad-btn:active {
+      background: var(--yellow) !important;
+      border-color: var(--yellow-dark);
+      transform: scale(0.97);
+    }
 
     /* Penyesuaian otomatis untuk layar pendek / Tablet Landscape */
     @media (max-height: 760px) {
