@@ -584,15 +584,20 @@
       const existingIds = new Set(db.treasuryWallets.map(w => String(w.id || '').trim()));
       const existingNames = new Set(db.treasuryWallets.map(w => String(w.name || '').trim().toLowerCase()));
 
-      defaults.forEach(defW => {
-        if (deletedIds.includes(defW.id)) return;
-        if (!existingIds.has(defW.id) && !existingNames.has(defW.name.toLowerCase())) {
-          db.treasuryWallets.push({ ...defW });
-          if (pushMissingToCloud) {
-            syncMasterEvent('UPSERT_TREASURY', defW);
+        defaults.forEach(defW => {
+          if (deletedIds.includes(defW.id)) return;
+          if (!existingNames.has(defW.name.toLowerCase())) {
+            const safeId = db.treasuryWallets.some(w => w.id === defW.id)
+             ? 'WLT-' + (db.treasuryWallets.length + 1) + '-' + String(Date.now()).slice(-3)
+            : defW.id;
+            const newWallet = { ...defW, id: safeId };
+            db.treasuryWallets.push(newWallet);
+            if (pushMissingToCloud) {
+              syncMasterEvent('UPSERT_TREASURY', newWallet);
+            }
           }
-        }
-      });
+        });
+
     }
 
     // ==================== MANAJEMEN KUNCI SESI LOGIN (ANTI-LOGOUT SAAT REFRESH) ====================
@@ -879,10 +884,11 @@
 
       return db.treasuryWallets.map(w => {
         const wNameLower = String(w.name || '').trim().toLowerCase();
-        const wTypeLower = String(w.accountType || '').trim().toLowerCase();
-        const isCashLaci   = w.id === 'WLT-1' || wNameLower.includes('laci') || wTypeLower.includes('cash outlet');
-        const isQrisTrf    = w.id === 'WLT-2' || wNameLower.includes('qris') || wNameLower.includes('transfer');
-        const isOnlineFood = w.id === 'WLT-3' || wNameLower === 'rekening online' || wTypeLower.includes('online food');
+          const wTypeLower = String(w.accountType || '').trim().toLowerCase();
+          const isCashLaci   = wNameLower.includes('laci') || wTypeLower.includes('cash outlet');
+          const isQrisTrf    = wNameLower.includes('qris') || (wNameLower.includes('transfer') && !wNameLower.includes('bank'));
+          const isOnlineFood = wNameLower.includes('online') || wTypeLower.includes('online food');
+
 
         let posIn = 0;
         paidTrxs.forEach(t => {
