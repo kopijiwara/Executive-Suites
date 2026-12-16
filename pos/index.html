@@ -678,11 +678,13 @@
     // State fleksibel modal Produksi Pre-Batch
     let activeBatchIngredientsDraft = [];
 
-    // State Bluetooth Printer Thermal
+    // State Printer Thermal (Hybrid: Bluetooth BLE & Built-in Handheld POS via RawBT)
     let btDevice = null;
     let btCharacteristic = null;
     let savedPrinterId = localStorage.getItem('jiwara_bt_printer_id') || '';
     let savedPrinterName = localStorage.getItem('jiwara_bt_printer_name') || '';
+    let printerMode = localStorage.getItem('jiwara_printer_mode') || 'BLUETOOTH'; // 'BLUETOOTH' | 'RAWBT'
+    let rawbtActivated = localStorage.getItem('jiwara_rawbt_activated') === 'true';
 
     // ==================== PERSISTENSI SESI LOGIN & TAB AKTIF (ANTI-LOGOUT SAAT REFRESH) ====================
     function savePosSession(user, tabId) {
@@ -3520,7 +3522,16 @@
     // ==================== TAB 7: PENGATURAN POS ====================
     function renderSettingsTab(area) {
       const role = getNormalizedPosRole(currentUser);
-      const isConnected = Boolean(btDevice && btDevice.gatt && btDevice.gatt.connected);
+      const isBtConnected = Boolean(btDevice && btDevice.gatt && btDevice.gatt.connected);
+      const isRawbtMode = printerMode === 'RAWBT';
+      const statusOk = isRawbtMode ? rawbtActivated : isBtConnected;
+      const statusText = isRawbtMode
+        ? (rawbtActivated ? 'AKTIF (MODE MESIN POS / RAWBT)' : 'BELUM DIAKTIFKAN')
+        : (isBtConnected ? 'TERHUBUNG & TERKUNCI' : 'TERPUTUS');
+      const deviceText = isRawbtMode
+        ? 'Printer Built-in Handheld POS (RawBT Service)'
+        : (savedPrinterName || 'Belum ada printer');
+
       area.innerHTML = `
         <div class="settings-grid">
           <div class="bento-card">
@@ -3540,14 +3551,26 @@
           </div>
 
           <div class="bento-card">
-            <h3 style="margin:0 0 8px;font-size:16px;">Printer Thermal Bluetooth (Auto-Lock)</h3>
-            <p style="font-size:12px;color:var(--text-muted);margin-top:0;">Koneksi perangkat dikunci otomatis agar tidak perlu pairing ulang saat berpindah tab. Tidak akan membuka simpan PDF otomatis saat terputus.</p>
-            <div style="background:var(--green-soft);border-radius:14px;padding:11px 13px;margin-bottom:12px;font-size:12.5px;">
-              <div>Status Koneksi: <strong style="color:${isConnected ? '#065F46' : '#BE185D'};">${isConnected ? 'TERHUBUNG & TERKUNCI' : 'TERPUTUS'}</strong></div>
-              <div>Perangkat Tersimpan: <strong>${esc(savedPrinterName || 'Belum ada printer')}</strong></div>
+            <h3 style="margin:0 0 8px;font-size:16px;">Printer Thermal (Bluetooth / Mesin POS)</h3>
+            <p style="font-size:12px;color:var(--text-muted);margin-top:0;">Pilih mode sesuai perangkat kasir ini. Pengaturan tersimpan khusus di perangkat ini dan tidak memengaruhi perangkat kasir lain.</p>
+
+            <div style="margin-bottom:10px;">
+              <label class="field-label">Mode Koneksi Printer Perangkat Ini</label>
+              <select id="printerModeSelect" class="styled-select" onchange="setPrinterConnectionMode(this.value)">
+                <option value="BLUETOOTH" ${printerMode === 'BLUETOOTH' ? 'selected' : ''}>Bluetooth BLE Eksternal (Tablet / HP Umum)</option>
+                <option value="RAWBT" ${printerMode === 'RAWBT' ? 'selected' : ''}>Printer Built-in Mesin POS Android (RawBT)</option>
+              </select>
             </div>
+
+            <div style="background:var(--green-soft);border-radius:14px;padding:11px 13px;margin-bottom:12px;font-size:12.5px;">
+              <div>Status Koneksi: <strong style="color:${statusOk ? '#065F46' : '#BE185D'};">${statusText}</strong></div>
+              <div>Perangkat Aktif: <strong>${esc(deviceText)}</strong></div>
+            </div>
+
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <button class="btn btn-yellow" onclick="pairBluetoothPrinter()">Hubungkan / Kunci Printer</button>
+              ${isRawbtMode
+                ? `<button class="btn btn-yellow" onclick="activateRawbtPrinterMode()">Aktifkan &amp; Tes Koneksi RawBT</button>`
+                : `<button class="btn btn-yellow" onclick="pairBluetoothPrinter()">Hubungkan / Kunci Printer</button>`}
               <button class="btn btn-soft" onclick="testThermalPrintSample()">Tes Cetak Struk</button>
             </div>
           </div>
@@ -3562,17 +3585,109 @@
       pullFromCloudMaster(true);
     }
 
-    // ==================== BLUETOOTH PRINTER THERMAL ====================
+    // ==================== HYBRID THERMAL PRINTER (BLUETOOTH BLE & RAWBT POS) ====================
+    function isPrinterReadyState() {
+      if (printerMode === 'RAWBT') return rawbtActivated;
+      return Boolean(btDevice && btDevice.gatt && btDevice.gatt.connected);
+    }
+
+    function setPrinterConnectionMode(mode) {
+      printerMode = mode === 'RAWBT' ? 'RAWBT' : 'BLUETOOTH';
+      localStorage.setItem('jiwara_printer_mode', printerMode);
+      updatePrinterIndicator();
+      if (activeTab === 'settings') renderWorkspace();
+      showToast(printerMode === 'RAWBT'
+        ? 'Mode Printer Built-in Mesin POS (RawBT) dipilih.'
+        : 'Mode Printer Bluetooth BLE Eksternal dipilih.');
+    }
+
+    function encodeEscPosToBase64(plainText) {
+      const encoder = new TextEncoder();
+      const bytes = encoder.encode('\x1B\x40' + plainText + '\n\n\n');
+      let binary = '';
+      for (let i = 0; i < bytes.length; i++) {
+        binary += String.fromCharCode(bytes[i]);
+      }
+      return btoa(binary);
+    }
+
+    function triggerRawbtPrintIntent(plainText, isActivationCheck = false) {
+      const b64 = encodeEscPosToBase64(plainText);
+      const intentUrl = 'rawbt:base64,' + b64;
+      let appSwitched = false;
+
+      const onVis = () => {
+        if (document.hidden) appSwitched = true;
+      };
+      const onBlur = () => {
+        appSwitched = true;
+      };
+
+      document.addEventListener('visibilitychange', onVis);
+      window.addEventListener('blur', onBlur);
+
+      try {
+        window.location.href = intentUrl;
+      } catch (e) {}
+
+      setTimeout(() => {
+        document.removeEventListener('visibilitychange', onVis);
+        window.removeEventListener('blur', onBlur);
+
+        if (!appSwitched && !document.hidden) {
+          // Halaman tetap di browser (RawBT belum terpasang atau intent diblokir)
+          if (isActivationCheck) {
+            rawbtActivated = false;
+            localStorage.setItem('jiwara_rawbt_activated', 'false');
+          }
+          updatePrinterIndicator();
+          if (activeTab === 'settings') renderWorkspace();
+          showPrinterDisconnectedPopup(plainText);
+        } else {
+          rawbtActivated = true;
+          localStorage.setItem('jiwara_rawbt_activated', 'true');
+          updatePrinterIndicator();
+          if (activeTab === 'settings') renderWorkspace();
+          showToast(isActivationCheck
+            ? 'Printer Built-in (RawBT) berhasil diaktifkan!'
+            : 'Perintah cetak dikirim ke printer mesin POS!');
+        }
+      }, 1300);
+    }
+
+    function activateRawbtPrinterMode() {
+      printerMode = 'RAWBT';
+      localStorage.setItem('jiwara_printer_mode', 'RAWBT');
+      const initCheckText = [
+        (db.settings.outletName || 'KOPI JIWARA').toUpperCase(),
+        'Koneksi Printer Built-in OK',
+        `Waktu: ${todayISO()} ${nowTimeStr()}`
+      ].join('\n');
+      triggerRawbtPrintIntent(initCheckText, true);
+    }
+
     function updatePrinterIndicator() {
       const dot = document.getElementById('printerStatusDot');
       const lbl = document.getElementById('printerStatusLabel');
       if (!dot || !lbl) return;
-      const ok = Boolean(btDevice && btDevice.gatt && btDevice.gatt.connected);
+      const ok = isPrinterReadyState();
       dot.className = 'live-dot' + (ok ? '' : ' offline');
-      lbl.textContent = ok ? (savedPrinterName || 'Printer OK') : 'Printer Off';
+      if (printerMode === 'RAWBT') {
+        lbl.textContent = ok ? 'POS Printer' : 'POS Print Off';
+      } else {
+        lbl.textContent = ok ? (savedPrinterName || 'Printer OK') : 'Printer Off';
+      }
     }
 
     function handleHeaderPrinterClick() {
+      if (printerMode === 'RAWBT') {
+        if (rawbtActivated) {
+          showToast('Printer Built-in Mesin POS (RawBT) aktif.');
+        } else {
+          showPrinterDisconnectedPopup();
+        }
+        return;
+      }
       if (btDevice && btDevice.gatt && btDevice.gatt.connected) {
         showToast(`Printer ${savedPrinterName || 'Thermal'} terhubung & terkunci.`);
       } else {
@@ -3581,6 +3696,10 @@
     }
 
     async function autoReconnectSavedPrinter(silent = true) {
+      if (printerMode === 'RAWBT') {
+        updatePrinterIndicator();
+        return rawbtActivated;
+      }
       if (!navigator.bluetooth || !navigator.bluetooth.getDevices || !savedPrinterId) return false;
       try {
         const devices = await navigator.bluetooth.getDevices();
@@ -3618,7 +3737,7 @@
 
     async function pairBluetoothPrinter() {
       if (!navigator.bluetooth) {
-        return showToast('Browser ini tidak mendukung Web Bluetooth. Gunakan Chrome di Android/Desktop.', true);
+        return showToast('Web Bluetooth tidak didukung di perangkat ini. Gunakan Mode Printer Built-in (RawBT) di Pengaturan.', true);
       }
       try {
         const device = await navigator.bluetooth.requestDevice({
@@ -3629,6 +3748,8 @@
             'e7810a71-73ae-499d-8c15-faa9aef0c3f2'
           ]
         });
+        printerMode = 'BLUETOOTH';
+        localStorage.setItem('jiwara_printer_mode', 'BLUETOOTH');
         btDevice = device;
         savedPrinterId = device.id;
         savedPrinterName = device.name || 'Thermal Printer';
@@ -3645,22 +3766,63 @@
 
     function showPrinterDisconnectedPopup(pendingText = '') {
       window._pendingPrintText = pendingText;
+      const isRawbt = printerMode === 'RAWBT';
       openModal(`
         <div style="text-align:center;">
           <span class="badge-pill badge-pink" style="margin-bottom:8px;">Koneksi Printer Terputus</span>
-          <h3 style="margin:4px 0 8px;font-size:18px;">Printer Thermal Tidak Terhubung</h3>
+          <h3 style="margin:4px 0 8px;font-size:18px;">${isRawbt ? 'Layanan Printer Mesin POS Belum Aktif' : 'Printer Thermal Tidak Terhubung'}</h3>
           <p style="font-size:12.5px;color:var(--text-muted);margin:0 0 16px;">
-            Perangkat printer Bluetooth sedang terputus atau belum dipasangkan. Sistem tidak akan membuka simpan PDF otomatis agar kasir tidak terganggu.
+            ${isRawbt
+              ? 'Pastikan aplikasi <strong>RawBT Print Service</strong> sudah terpasang dan diaktifkan pada mesin Handheld POS ini, atau alihkan ke mode Bluetooth eksternal.'
+              : 'Perangkat printer Bluetooth sedang terputus atau belum dipasangkan. Sistem tidak akan membuka simpan PDF otomatis agar kasir tidak terganggu.'}
           </p>
           <div style="display:grid;grid-template-columns:1fr;gap:8px;">
-            <button class="btn btn-yellow" style="padding:12px;" onclick="reconnectAndRetryPrint()">Hubungkan Ulang Printer</button>
+            ${isRawbt
+              ? `<button class="btn btn-yellow" style="padding:12px;" onclick="reconnectAndRetryPrint()">Coba Hubungkan RawBT Lagi</button>
+                 <button class="btn btn-dark" style="padding:11px;" onclick="switchToBluetoothFromPopup()">Ganti ke Printer Bluetooth BLE</button>`
+              : `<button class="btn btn-yellow" style="padding:12px;" onclick="reconnectAndRetryPrint()">Hubungkan Ulang Printer</button>
+                 <button class="btn btn-dark" style="padding:11px;" onclick="switchToRawbtFromPopup()">Gunakan Printer Built-in Mesin POS (RawBT)</button>`}
             <button class="btn btn-soft" onclick="closeModal()">Tutup / Lanjut Tanpa Cetak</button>
           </div>
         </div>
       `);
     }
 
+    function switchToRawbtFromPopup() {
+      setPrinterConnectionMode('RAWBT');
+      const txt = window._pendingPrintText;
+      window._pendingPrintText = '';
+      closeModal();
+      if (txt) {
+        triggerRawbtPrintIntent(txt, false);
+      } else {
+        activateRawbtPrinterMode();
+      }
+    }
+
+    async function switchToBluetoothFromPopup() {
+      setPrinterConnectionMode('BLUETOOTH');
+      const txt = window._pendingPrintText;
+      window._pendingPrintText = '';
+      closeModal();
+      await pairBluetoothPrinter();
+      if (btCharacteristic && txt) {
+        sendTextToPrinter(txt);
+      }
+    }
+
     async function reconnectAndRetryPrint() {
+      if (printerMode === 'RAWBT') {
+        const txt = window._pendingPrintText;
+        window._pendingPrintText = '';
+        closeModal();
+        if (txt) {
+          triggerRawbtPrintIntent(txt, false);
+        } else {
+          activateRawbtPrinterMode();
+        }
+        return;
+      }
       const ok = await autoReconnectSavedPrinter(true);
       if (ok && window._pendingPrintText) {
         const txt = window._pendingPrintText;
@@ -3679,6 +3841,16 @@
     }
 
     async function sendTextToPrinter(text) {
+      if (printerMode === 'RAWBT') {
+        if (!rawbtActivated) {
+          updatePrinterIndicator();
+          showPrinterDisconnectedPopup(text);
+          return;
+        }
+        triggerRawbtPrintIntent(text, false);
+        return;
+      }
+
       if (!btCharacteristic || !btDevice || !btDevice.gatt || !btDevice.gatt.connected) {
         await autoReconnectSavedPrinter(true);
       }
