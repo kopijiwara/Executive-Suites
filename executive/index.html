@@ -2416,7 +2416,6 @@
       const grossSales = paidTrxs.reduce((s, t) => s + t.total, 0);
       const totalHpp = paidTrxs.reduce((s, t) => s + (t.items || []).reduce((si, it) => si + ((it.cost || 0) * it.qty), 0), 0);
       const grossProfit = grossSales - totalHpp;
-      const onlineFoodCut = db.cashflow.filter(c => c.type === 'OUT' && inRange(c.date, bounds) && /potongan online food/i.test(c.category)).reduce((s, c) => s + c.amount, 0);
       const onlineFoodCut = db.cashflow
         .filter(c => c.type === 'OUT' && inRange(c.date, bounds) && /potongan online food/i.test(c.category))
         .reduce((s, c) => s + c.amount, 0);
