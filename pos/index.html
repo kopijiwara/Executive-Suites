@@ -916,28 +916,18 @@
       const role = getNormalizedPosRole(currentUser);
       return role === 'OWNER' || role === 'MANAGER';
     }
-    function getAllowedNavTabs() {
-      const role = getNormalizedPosRole(currentUser);
-      const base = [
+        function getAllowedNavTabs() {
+      return [
         { id: 'pos', label: 'Kasir' },
-        { id: 'sales', label: 'Penjualan' }
-      ];
-      if (role !== 'CREW') {
-        base.push({ id: 'drawer', label: 'Kas Kasir' });
-      }
-      base.push(
+        { id: 'sales', label: 'Penjualan' },
+        { id: 'drawer', label: 'Kas Kasir' },
         { id: 'inventory', label: 'Inventori' },
-        { id: 'attendance', label: 'Absensi' }
-      );
-      if (canViewHppAndFullHistory()) {
-        base.push({ id: 'audit', label: 'Audit & Closing' });
-      }
-      base.push(
+        { id: 'attendance', label: 'Absensi' },
         { id: 'closing', label: 'Keluar Kasir' },
         { id: 'settings', label: 'Pengaturan' }
-      );
-      return base;
+      ];
     }
+
 
     // ==================== LOGIN 6-DIGIT PIN ====================
     function renderLoginStaffDropdown() {
