@@ -320,7 +320,7 @@
       <div style="margin-top:14px;display:flex;justify-content:space-between;align-items:center;font-size:11px;color:var(--text-muted);">
         <span id="loginSyncStatusText">Cloud: Siap</span>
         <div style="display:flex;gap:6px;">
-          <a href="../pos/index.html" class="btn btn-soft btn-sm" style="text-decoration:none;">Buka POS</a>
+          <button type="button" class="btn btn-soft btn-sm" onclick="openPosPortalWithSync()">Buka POS</button>
           <button type="button" class="btn btn-dark btn-sm" onclick="pullFromCloudMaster(true)">Sync Data</button>
         </div>
       </div>
@@ -343,7 +343,7 @@
         </div>
 
         <div style="display:flex;align-items:center;gap:7px;flex-wrap:wrap;">
-          <a href="../pos/index.html" class="btn btn-soft btn-sm" style="text-decoration:none;">Portal POS</a>
+          <button type="button" class="btn btn-soft btn-sm" onclick="openPosPortalWithSync()">Portal POS</button>
           <button id="headerCloudSyncBtn" type="button" class="live-sync-pill" onclick="pullFromCloudMaster(true)">
             <span id="cloudStatusDot" class="live-dot"></span>
             <span id="headerCloudSyncLabel">Live Sync</span>
@@ -427,7 +427,8 @@
       ],
       debtReceivables: [],
       fixedAssets: [],
-      marketingItems: []
+      marketingItems: [],
+      offlineQueue: []
     };
 
     let currentUser = null;
@@ -470,7 +471,8 @@
     function esc(s) {
       return String(s == null ? '' : s)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
     function formatRp(n) {
       const num = Math.round(Number(n) || 0);
@@ -525,9 +527,34 @@
       document.getElementById('modalRoot').classList.add('hidden');
       document.getElementById('modalContent').innerHTML = '';
     }
-    function saveDB() {
+    let _saveDbTimer = null;
+    function flushSaveDBNow() {
+      if (_saveDbTimer) {
+        clearTimeout(_saveDbTimer);
+        _saveDbTimer = null;
+      }
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(db)); } catch (e) {}
     }
+    function saveDB(immediate = false) {
+      if (immediate) {
+        flushSaveDBNow();
+        return;
+      }
+      clearTimeout(_saveDbTimer);
+      _saveDbTimer = setTimeout(flushSaveDBNow, 120);
+    }
+    window.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushSaveDBNow();
+    });
+    window.addEventListener('beforeunload', flushSaveDBNow);
+
+    function openPosPortalWithSync() {
+      flushSaveDBNow();
+      const url = (db.settings.webhookUrl || '').trim();
+      const target = url ? `../pos/index.html?sync=${encodeURIComponent(url)}` : '../pos/index.html';
+      window.location.href = target;
+    }
+
     function loadDB() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
@@ -537,7 +564,8 @@
             ...db,
             ...parsed,
             settings: { ...db.settings, ...(parsed.settings || {}) },
-            budgetEnvelopes: { ...db.budgetEnvelopes, ...(parsed.budgetEnvelopes || {}) }
+            budgetEnvelopes: { ...db.budgetEnvelopes, ...(parsed.budgetEnvelopes || {}) },
+            offlineQueue: Array.isArray(parsed.offlineQueue) ? parsed.offlineQueue : []
           };
         }
         if (!db.settings.webhookUrl) {
@@ -553,7 +581,7 @@
         const syncParam = urlParams.get('sync') || urlParams.get('cloud');
         if (syncParam && syncParam.startsWith('http')) {
           db.settings.webhookUrl = syncParam.trim();
-          saveDB();
+          flushSaveDBNow();
         }
       } catch (e) {}
       ensureDefaultTreasuryWallets(false);
@@ -1876,11 +1904,9 @@
     }
 
     // ---- INVENTORI & PRE-BATCH (TERPISAH ANTARA TAMBAH BAHAN BAKU & TAMBAH PRODUK PRE-BATCH MULTI-BAHAN) ----
-    function renderOpsInventory(box) {
+    function getFilteredExecInventory() {
       const q = execInvSearch.trim().toLowerCase();
-      const restockCount = db.inventory.filter(i => Number(i.stock) <= Number(i.minStock)).length;
-
-      const filtered = db.inventory
+      return db.inventory
         .filter(i => {
           const isLow = Number(i.stock) <= Number(i.minStock);
           const matchType = execInvTypeFilter === 'ALL'
@@ -1889,7 +1915,7 @@
           const matchStatus = execInvStatusFilter === 'ALL'
             || (execInvStatusFilter === 'RESTOCK' && isLow)
             || (execInvStatusFilter === 'AMAN' && !isLow);
-          const matchQ = !q || i.name.toLowerCase().includes(q) || i.code.toLowerCase().includes(q);
+          const matchQ = !q || String(i.name || '').toLowerCase().includes(q) || String(i.code || '').toLowerCase().includes(q);
           return matchType && matchStatus && matchQ;
         })
         .sort((a, b) => {
@@ -1898,11 +1924,58 @@
           if (lowA !== lowB) return lowA - lowB;
           return String(a.code || '').localeCompare(String(b.code || ''));
         });
+    }
 
+    function renderExecInvRowsAndPagHtml(filtered) {
       const totalPages = Math.max(1, Math.ceil(filtered.length / execInvPageSize));
       if (execInvPage > totalPages) execInvPage = totalPages;
       const startIdx = (execInvPage - 1) * execInvPageSize;
       const pageRows = filtered.slice(startIdx, startIdx + execInvPageSize);
+
+      const rowsHtml = pageRows.length === 0
+        ? `<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--text-muted);">Tidak ada item inventori yang cocok dengan filter.</td></tr>`
+        : pageRows.map(i => {
+          const low = Number(i.stock) <= Number(i.minStock);
+          return `
+            <tr style="${low ? 'background:#FFF5F8;' : ''}">
+              <td><code>${esc(i.code)}</code></td>
+              <td><strong>${esc(i.name)}</strong></td>
+              <td><span class="badge-pill ${i.itemType === 'PREBATCH' ? 'badge-yellow' : 'badge-green'}">${i.itemType === 'PREBATCH' ? 'Pre-Batch' : 'Bahan Baku'}</span></td>
+              <td style="white-space:nowrap;"><strong>${i.stock} ${esc(i.unit)}</strong></td>
+              <td style="white-space:nowrap;">${i.minStock} ${esc(i.unit)}</td>
+              <td style="white-space:nowrap;">${formatRp(i.costPerUnit)}</td>
+              <td><span class="badge-pill ${low ? 'badge-pink' : 'badge-green'}">${low ? 'Perlu Restock' : 'Aman'}</span></td>
+              <td style="white-space:nowrap;"><button class="btn btn-soft btn-sm" onclick="openExecEditInvModal('${esc(i.code)}')">Edit</button></td>
+            </tr>
+          `;
+        }).join('');
+
+      const pagHtml = `
+        <span>Menampilkan ${filtered.length === 0 ? 0 : startIdx + 1}–${Math.min(filtered.length, startIdx + execInvPageSize)} dari ${filtered.length} item</span>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button class="btn btn-soft btn-sm" ${execInvPage <= 1 ? 'disabled' : ''} onclick="execInvPage--;refreshExecInvTableOnly();">Sebelumnya</button>
+          <span>Hal ${execInvPage} / ${totalPages}</span>
+          <button class="btn btn-soft btn-sm" ${execInvPage >= totalPages ? 'disabled' : ''} onclick="execInvPage++;refreshExecInvTableOnly();">Berikutnya</button>
+        </div>
+      `;
+      return { rowsHtml, pagHtml };
+    }
+
+    function refreshExecInvTableOnly() {
+      const tbody = document.getElementById('execInvTableBody');
+      const pagBar = document.getElementById('execInvPagBar');
+      if (!tbody || !pagBar) {
+        renderWorkspace();
+        return;
+      }
+      const { rowsHtml, pagHtml } = renderExecInvRowsAndPagHtml(getFilteredExecInventory());
+      tbody.innerHTML = rowsHtml;
+      pagBar.innerHTML = pagHtml;
+    }
+
+    function renderOpsInventory(box) {
+      const restockCount = db.inventory.filter(i => Number(i.stock) <= Number(i.minStock)).length;
+      const { rowsHtml, pagHtml } = renderExecInvRowsAndPagHtml(getFilteredExecInventory());
 
       box.innerHTML = `
         <div class="bento-card">
@@ -1921,18 +1994,18 @@
           </div>
 
           <div class="toolbar-controls" style="margin-bottom:12px;">
-            <select class="styled-select" style="width:auto;" onchange="execInvStatusFilter=this.value;execInvPage=1;renderWorkspace();">
+            <select class="styled-select" style="width:auto;" onchange="execInvStatusFilter=this.value;execInvPage=1;refreshExecInvTableOnly();">
               <option value="ALL" ${execInvStatusFilter === 'ALL' ? 'selected' : ''}>Semua Status</option>
               <option value="RESTOCK" ${execInvStatusFilter === 'RESTOCK' ? 'selected' : ''}>Perlu Restock (${restockCount})</option>
               <option value="AMAN" ${execInvStatusFilter === 'AMAN' ? 'selected' : ''}>Stok Aman</option>
             </select>
-            <select class="styled-select" style="width:auto;" onchange="execInvTypeFilter=this.value;execInvPage=1;renderWorkspace();">
+            <select class="styled-select" style="width:auto;" onchange="execInvTypeFilter=this.value;execInvPage=1;refreshExecInvTableOnly();">
               <option value="ALL" ${execInvTypeFilter === 'ALL' ? 'selected' : ''}>Semua Jenis</option>
               <option value="RAW" ${execInvTypeFilter === 'RAW' ? 'selected' : ''}>Bahan Baku</option>
               <option value="PREBATCH" ${execInvTypeFilter === 'PREBATCH' ? 'selected' : ''}>Pre-Batch</option>
             </select>
-            <input id="execInvSearchInput" type="text" class="styled-input" style="width:180px;" placeholder="Cari kode / nama bahan..." value="${esc(execInvSearch)}" oninput="execInvSearch=this.value;execInvPage=1;renderWorkspace();" />
-            <select class="styled-select" style="width:auto;" onchange="execInvPageSize=Number(this.value);execInvPage=1;renderWorkspace();">
+            <input id="execInvSearchInput" type="text" class="styled-input" style="width:180px;" placeholder="Cari kode / nama bahan..." value="${esc(execInvSearch)}" oninput="execInvSearch=this.value;execInvPage=1;refreshExecInvTableOnly();" />
+            <select class="styled-select" style="width:auto;" onchange="execInvPageSize=Number(this.value);execInvPage=1;refreshExecInvTableOnly();">
               ${[10, 20, 30, 50].map(sz => `<option value="${sz}" ${execInvPageSize === sz ? 'selected' : ''}>${sz} baris</option>`).join('')}
             </select>
           </div>
@@ -1940,35 +2013,14 @@
           <div class="table-box">
             <table class="compact-table">
               <thead><tr><th>Kode</th><th>Nama Bahan / Pre-Batch</th><th>Jenis</th><th>Stok</th><th>Min. Stok</th><th>HPP / Satuan</th><th>Status</th><th>Aksi</th></tr></thead>
-              <tbody>
-                ${pageRows.length === 0
-                  ? `<tr><td colspan="8" style="text-align:center;padding:20px;color:var(--text-muted);">Tidak ada item inventori yang cocok dengan filter.</td></tr>`
-                  : pageRows.map(i => {
-                    const low = Number(i.stock) <= Number(i.minStock);
-                    return `
-                      <tr style="${low ? 'background:#FFF5F8;' : ''}">
-                        <td><code>${esc(i.code)}</code></td>
-                        <td><strong>${esc(i.name)}</strong></td>
-                        <td><span class="badge-pill ${i.itemType === 'PREBATCH' ? 'badge-yellow' : 'badge-green'}">${i.itemType === 'PREBATCH' ? 'Pre-Batch' : 'Bahan Baku'}</span></td>
-                        <td style="white-space:nowrap;"><strong>${i.stock} ${esc(i.unit)}</strong></td>
-                        <td style="white-space:nowrap;">${i.minStock} ${esc(i.unit)}</td>
-                        <td style="white-space:nowrap;">${formatRp(i.costPerUnit)}</td>
-                        <td><span class="badge-pill ${low ? 'badge-pink' : 'badge-green'}">${low ? 'Perlu Restock' : 'Aman'}</span></td>
-                        <td style="white-space:nowrap;"><button class="btn btn-soft btn-sm" onclick="openExecEditInvModal('${esc(i.code)}')">Edit</button></td>
-                      </tr>
-                    `;
-                  }).join('')}
+              <tbody id="execInvTableBody">
+                ${rowsHtml}
               </tbody>
             </table>
           </div>
 
-          <div class="pagination-bar">
-            <span>Menampilkan ${filtered.length === 0 ? 0 : startIdx + 1}–${Math.min(filtered.length, startIdx + execInvPageSize)} dari ${filtered.length} item</span>
-            <div style="display:flex;gap:6px;align-items:center;">
-              <button class="btn btn-soft btn-sm" ${execInvPage <= 1 ? 'disabled' : ''} onclick="execInvPage--;renderWorkspace();">Sebelumnya</button>
-              <span>Hal ${execInvPage} / ${totalPages}</span>
-              <button class="btn btn-soft btn-sm" ${execInvPage >= totalPages ? 'disabled' : ''} onclick="execInvPage++;renderWorkspace();">Berikutnya</button>
-            </div>
+          <div id="execInvPagBar" class="pagination-bar">
+            ${pagHtml}
           </div>
         </div>
 
@@ -4089,97 +4141,181 @@
       showToast('Cache transaksi lokal dikosongkan!');
     }
 
-    // ==================== CLOUD SYNC ====================
+    // ==================== CLOUD SYNC (SERIAL FIFO QUEUE & ANTI-OVERWRITE) ====================
+    let isSyncingExecQueue = false;
+    let lastExecLocalMutationAt = 0;
+
     function updateCloudIndicator(isSyncing = false) {
       const dot = document.getElementById('cloudStatusDot');
       const lbl = document.getElementById('headerCloudSyncLabel');
       const loginSt = document.getElementById('loginSyncStatusText');
       const hasUrl = Boolean((db.settings.webhookUrl || '').trim());
-      if (dot) dot.className = 'live-dot' + (!hasUrl || !navigator.onLine ? ' offline' : (isSyncing ? ' syncing' : ''));
-      if (lbl) lbl.textContent = !hasUrl ? 'Offline Lokal' : (isSyncing ? 'Syncing...' : 'Live Sync');
-      if (loginSt) loginSt.textContent = hasUrl ? 'Cloud: Terhubung' : 'Cloud: Mode Lokal';
+      const qCount = Array.isArray(db.offlineQueue) ? db.offlineQueue.length : 0;
+      if (dot) dot.className = 'live-dot' + (!hasUrl || !navigator.onLine ? ' offline' : (isSyncing || qCount > 0 ? ' syncing' : ''));
+      if (lbl) {
+        if (!hasUrl) lbl.textContent = 'Offline Lokal';
+        else if (isSyncing) lbl.textContent = 'Syncing...';
+        else if (qCount > 0) lbl.textContent = `Antrean (${qCount})`;
+        else lbl.textContent = 'Live Sync';
+      }
+      if (loginSt) {
+        if (!hasUrl) loginSt.textContent = 'Cloud: Mode Lokal';
+        else if (qCount > 0) loginSt.textContent = `Cloud: ${qCount} Pending Sync`;
+        else loginSt.textContent = 'Cloud: Terhubung';
+      }
+    }
+
+    function getExecEventDedupKey(eventType, data) {
+      if (!data || typeof data !== 'object') return '';
+      if (eventType === 'SYNC_MASTER_SNAPSHOT') return 'SYNC_MASTER_SNAPSHOT';
+      if (eventType === 'OUTLET_PROFILE_UPDATED') return 'OUTLET_PROFILE_UPDATED';
+      if (eventType === 'BUDGET_ENVELOPES_UPDATED') return 'BUDGET_ENVELOPES_UPDATED';
+      if (data.id) return `${eventType}:${data.id}`;
+      if (data.sku) return `${eventType}:${data.sku}`;
+      if (data.code) return `${eventType}:${data.code}`;
+      return '';
+    }
+
+    function enqueueExecMasterEvent(eventType, data) {
+      if (!Array.isArray(db.offlineQueue)) db.offlineQueue = [];
+      const dedupKey = getExecEventDedupKey(eventType, data);
+      const item = {
+        qid: 'EQ-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        dedupKey,
+        eventType,
+        data,
+        timestamp: new Date().toISOString()
+      };
+      if (dedupKey) {
+        const idx = db.offlineQueue.findIndex(x => x.dedupKey === dedupKey);
+        if (idx !== -1) db.offlineQueue[idx] = item;
+        else db.offlineQueue.push(item);
+      } else {
+        db.offlineQueue.push(item);
+      }
+      lastExecLocalMutationAt = Date.now();
+      flushSaveDBNow();
+      updateCloudIndicator(false);
+    }
+
+    async function processExecSyncQueueSerial() {
+      const url = (db.settings.webhookUrl || '').trim();
+      if (!url || !navigator.onLine || isSyncingExecQueue) return;
+      if (!Array.isArray(db.offlineQueue) || db.offlineQueue.length === 0) {
+        updateCloudIndicator(false);
+        return;
+      }
+      isSyncingExecQueue = true;
+      updateCloudIndicator(true);
+      try {
+        while (db.offlineQueue.length > 0 && navigator.onLine) {
+          const head = db.offlineQueue[0];
+          await fetch(url, {
+            method: 'POST',
+            mode: 'no-cors',
+            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+            body: JSON.stringify({
+              eventType: head.eventType,
+              data: head.data,
+              timestamp: head.timestamp
+            })
+          });
+          db.offlineQueue.shift();
+          flushSaveDBNow();
+          updateCloudIndicator(true);
+        }
+      } catch (e) {
+      } finally {
+        isSyncingExecQueue = false;
+        updateCloudIndicator(false);
+      }
     }
 
     async function syncMasterEvent(eventType, data) {
-      const url = (db.settings.webhookUrl || '').trim();
-      if (!url || !navigator.onLine) return;
-      try {
-        updateCloudIndicator(true);
-        await fetch(url, {
-          method: 'POST',
-          mode: 'no-cors',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify({ eventType, data, timestamp: new Date().toISOString() })
-        });
-      } catch (e) {} finally {
-        setTimeout(() => updateCloudIndicator(false), 600);
-      }
+      enqueueExecMasterEvent(eventType, data);
+      await processExecSyncQueueSerial();
     }
 
     async function pullFromCloudMaster(manual = false) {
-  const url = (db.settings.webhookUrl || '').trim();
-  if (!url || !navigator.onLine) {
-    updateCloudIndicator(false);
-    return;
-  }
-  try {
-    updateCloudIndicator(true);
-    const res = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now());
-    const json = await res.json();
-    if (json && json.status === 'ok') {
-      if (json.outletProfile) db.settings = { ...db.settings, ...json.outletProfile, webhookUrl: url };
-      // Sinkronisasi status kunci modal awal dari Code.gs v3.9.1
-      if (typeof json.initialCapitalSetupDone === 'boolean') {
-        db.settings.initialCapitalSetupDone = json.initialCapitalSetupDone;
+      const url = (db.settings.webhookUrl || '').trim();
+      if (!url || !navigator.onLine) {
+        updateCloudIndicator(false);
+        if (manual) showToast('Mode offline: perubahan tersimpan di antrean lokal.', true);
+        return;
       }
-      if (Array.isArray(json.brands) && json.brands.length > 0) db.brands = json.brands;
-      if (json.brandConfig) db.brandConfig = json.brandConfig;
-      if (json.budgetEnvelopes) db.budgetEnvelopes = { ...db.budgetEnvelopes, ...json.budgetEnvelopes };
-      if (json.manualPeriodSalary !== null && json.manualPeriodSalary !== undefined) db.manualPeriodSalary = json.manualPeriodSalary;
-      if (Array.isArray(json.products) && json.products.length > 0) db.products = json.products;
-      if (Array.isArray(json.categories) && json.categories.length > 0) db.categories = json.categories;
-      if (Array.isArray(json.inventory)) db.inventory = json.inventory;
-      if (Array.isArray(json.batchRecipes)) db.batchRecipes = json.batchRecipes;
-      if (Array.isArray(json.batchLogs)) db.batchLogs = json.batchLogs;
-      if (Array.isArray(json.stockLogs)) db.stockLogs = json.stockLogs;
-      if (Array.isArray(json.staff) && json.staff.length > 0) db.staff = json.staff;
-      if (Array.isArray(json.promos)) db.promos = json.promos;
-      if (Array.isArray(json.customers)) db.customers = json.customers;
-      if (Array.isArray(json.transactions)) db.transactions = json.transactions;
-      if (Array.isArray(json.cashflow)) db.cashflow = json.cashflow;
-      if (Array.isArray(json.attendance)) db.attendance = json.attendance;
-      if (Array.isArray(json.closingHistory)) db.closingHistory = json.closingHistory;
-      if (Array.isArray(json.auditLogs)) db.auditLogs = json.auditLogs;
-      if (Array.isArray(json.brandSettlements)) db.brandSettlements = json.brandSettlements;
-      if (Array.isArray(json.treasuryWallets) && json.treasuryWallets.length > 0) db.treasuryWallets = json.treasuryWallets;
-      ensureDefaultTreasuryWallets(true);
-      if (Array.isArray(json.debtReceivables)) db.debtReceivables = json.debtReceivables;
-      if (Array.isArray(json.fixedAssets)) db.fixedAssets = json.fixedAssets;
-      if (Array.isArray(json.marketingItems)) db.marketingItems = json.marketingItems;
 
-      saveDB();
-      if (!currentUser) {
-        if (!restoreExecSession()) renderLoginStaffDropdown();
-      } else {
-        const refreshedStaff = db.staff.find(s => s.id === currentUser.id);
-        if (!refreshedStaff || !canAccessExecutivePortal(refreshedStaff)) {
-          handleLogoutAction();
-          showToast('Akses sesi telah diperbarui oleh Admin.', true);
-        } else {
-          currentUser = { ...refreshedStaff, execRole: resolveExecRole(refreshedStaff) };
-          saveExecSession();
-          renderNavBar();
-          renderWorkspace();
-        }
+      if (Array.isArray(db.offlineQueue) && db.offlineQueue.length > 0) {
+        await processExecSyncQueueSerial();
       }
-      if (manual) showToast('Seluruh data Executive Suites berhasil disinkronkan!');
+
+      if (!manual && (isSyncingExecQueue || (Array.isArray(db.offlineQueue) && db.offlineQueue.length > 0) || (Date.now() - lastExecLocalMutationAt < 10000))) {
+        return;
+      }
+
+      try {
+        updateCloudIndicator(true);
+        const res = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now());
+        const json = await res.json();
+        if (json && json.status === 'ok') {
+          if (json.outletProfile) db.settings = { ...db.settings, ...json.outletProfile, webhookUrl: url };
+          if (typeof json.initialCapitalSetupDone === 'boolean') {
+            db.settings.initialCapitalSetupDone = json.initialCapitalSetupDone;
+          }
+          if (Array.isArray(json.brands) && json.brands.length > 0) db.brands = json.brands;
+          if (json.brandConfig) db.brandConfig = json.brandConfig;
+          if (json.budgetEnvelopes) db.budgetEnvelopes = { ...db.budgetEnvelopes, ...json.budgetEnvelopes };
+          if (json.manualPeriodSalary !== null && json.manualPeriodSalary !== undefined) db.manualPeriodSalary = json.manualPeriodSalary;
+          if (Array.isArray(json.products) && json.products.length > 0) db.products = json.products;
+          if (Array.isArray(json.categories) && json.categories.length > 0) db.categories = json.categories;
+          if (Array.isArray(json.inventory)) db.inventory = json.inventory;
+          if (Array.isArray(json.batchRecipes)) db.batchRecipes = json.batchRecipes;
+          if (Array.isArray(json.batchLogs)) db.batchLogs = json.batchLogs;
+          if (Array.isArray(json.stockLogs)) db.stockLogs = json.stockLogs;
+          if (Array.isArray(json.staff) && json.staff.length > 0) db.staff = json.staff;
+          if (Array.isArray(json.promos)) db.promos = json.promos;
+          if (Array.isArray(json.customers)) db.customers = json.customers;
+          if (Array.isArray(json.transactions)) db.transactions = json.transactions;
+          if (Array.isArray(json.cashflow)) db.cashflow = json.cashflow;
+          if (Array.isArray(json.attendance)) db.attendance = json.attendance;
+          if (Array.isArray(json.closingHistory)) db.closingHistory = json.closingHistory;
+          if (Array.isArray(json.auditLogs)) db.auditLogs = json.auditLogs;
+          if (Array.isArray(json.brandSettlements)) db.brandSettlements = json.brandSettlements;
+          if (Array.isArray(json.treasuryWallets) && json.treasuryWallets.length > 0) db.treasuryWallets = json.treasuryWallets;
+          ensureDefaultTreasuryWallets(true);
+          if (Array.isArray(json.debtReceivables)) db.debtReceivables = json.debtReceivables;
+          if (Array.isArray(json.fixedAssets)) db.fixedAssets = json.fixedAssets;
+          if (Array.isArray(json.marketingItems)) db.marketingItems = json.marketingItems;
+
+          flushSaveDBNow();
+          if (!currentUser) {
+            if (!restoreExecSession()) renderLoginStaffDropdown();
+          } else {
+            const refreshedStaff = db.staff.find(s => s.id === currentUser.id);
+            if (!refreshedStaff || !canAccessExecutivePortal(refreshedStaff)) {
+              handleLogoutAction();
+              showToast('Akses sesi telah diperbarui oleh Admin.', true);
+            } else {
+              currentUser = { ...refreshedStaff, execRole: resolveExecRole(refreshedStaff) };
+              saveExecSession();
+              renderNavBar();
+              renderWorkspace();
+            }
+          }
+          if (manual) showToast('Seluruh data Executive Suites berhasil disinkronkan!');
+        }
+      } catch (e) {
+        if (manual) showToast('Gagal menarik data Cloud.', true);
+      } finally {
+        updateCloudIndicator(false);
+      }
     }
-  } catch (e) {
-    if (manual) showToast('Gagal menarik data Cloud.', true);
-  } finally {
-    updateCloudIndicator(false);
-  }
-}
+
+    window.addEventListener('online', () => {
+      updateCloudIndicator(false);
+      processExecSyncQueueSerial().then(() => pullFromCloudMaster(false));
+    });
+    window.addEventListener('offline', () => updateCloudIndicator(false));
+
     // ==================== INITIALIZE ====================
     if ('serviceWorker' in navigator) {
       let swRefreshing = false;
@@ -4194,7 +4330,7 @@
     restoreExecSession();
     updateCloudIndicator();
     if (db.settings.webhookUrl && navigator.onLine) {
-      pullFromCloudMaster(false);
+      processExecSyncQueueSerial().then(() => pullFromCloudMaster(false));
     }
   </script>
 </body>
