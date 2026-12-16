@@ -740,7 +740,8 @@
     function esc(s) {
       return String(s == null ? '' : s)
         .replace(/&/g, '&amp;').replace(/</g, '&lt;')
-        .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
     }
     function formatRp(n) {
       const num = Math.round(Number(n) || 0);
@@ -792,11 +793,35 @@
       document.getElementById('modalRoot').classList.add('hidden');
       document.getElementById('modalContent').innerHTML = '';
     }
-    function saveDB() {
+    let _saveDbTimer = null;
+    let _saveDbDirty = false;
+    function flushSaveDBNow() {
+      if (_saveDbTimer) {
+        clearTimeout(_saveDbTimer);
+        _saveDbTimer = null;
+      }
+      if (!_saveDbDirty) return;
+      _saveDbDirty = false;
       try {
         localStorage.setItem(STORAGE_KEY, JSON.stringify(db));
       } catch (e) {}
     }
+    function saveDB(immediate = false) {
+      _saveDbDirty = true;
+      if (immediate) {
+        flushSaveDBNow();
+        return;
+      }
+      if (_saveDbTimer) return;
+      _saveDbTimer = setTimeout(() => {
+        _saveDbTimer = null;
+        flushSaveDBNow();
+      }, 120);
+    }
+    window.addEventListener('beforeunload', flushSaveDBNow);
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushSaveDBNow();
+    });
     function loadDB() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
@@ -1401,8 +1426,15 @@
       const p = db.products.find(x => x.id === prodId);
       if (!p) return;
       const existing = posCart.find(c => c.id === p.id);
+      const nextQty = (existing ? existing.qty : 0) + 1;
+      const availStock = Number(p.stock) || 0;
+      if (availStock <= 0) {
+        showToast(`Perhatian: Stok "${p.name}" tercatat 0 (Made-to-Order)`, true);
+      } else if (nextQty > availStock) {
+        showToast(`Perhatian: Qty "${p.name}" (${nextQty}) melebihi stok tercatat (${availStock})`, true);
+      }
       if (existing) {
-        existing.qty += 1;
+        existing.qty = nextQty;
       } else {
         posCart.push({
           id: p.id, sku: p.sku, name: p.name, brand: p.brand || 'Kopi Jiwara',
@@ -1612,13 +1644,23 @@
       renderWorkspace();
     }
 
-    function getSplitTotalAmount() {
-      let sum = 0;
+    function getSplitFinancials() {
+      let splitSub = 0;
       posCart.forEach((it, idx) => {
         const q = Math.min(it.qty, Math.max(0, Number(splitQtys[idx]) || 0));
-        sum += q * it.price;
+        splitSub += q * it.price;
       });
-      return sum;
+      const { subtotal, totalDiscount } = calculateCartFinancials();
+      let splitDisc = 0;
+      if (subtotal > 0 && totalDiscount > 0 && splitSub > 0) {
+        splitDisc = Math.min(splitSub, Math.round((splitSub / subtotal) * totalDiscount));
+      }
+      const splitNet = Math.max(0, splitSub - splitDisc);
+      return { splitSub, splitDisc, splitNet };
+    }
+
+    function getSplitTotalAmount() {
+      return getSplitFinancials().splitNet;
     }
 
     function openSplitBillModal() {
@@ -1741,12 +1783,17 @@
       if (splitItems.length === 0) return showToast('Pilih minimal 1 item untuk split bill!', true);
 
       const payMethod = document.getElementById('splitPayMethod').value;
-      const splitTotal = splitItems.reduce((s, i) => s + i.price * i.qty, 0);
+      const { splitSub, splitDisc, splitNet } = getSplitFinancials();
+      const splitTotal = splitNet;
       const cashRec = payMethod === 'Cash' ? (Number(document.getElementById('splitCashReceivedInput').value) || 0) : splitTotal;
       if (payMethod === 'Cash' && cashRec < splitTotal) {
         return showToast('Uang tunai split bill kurang dari tagihan!', true);
       }
       const changeAmt = payMethod === 'Cash' ? Math.max(0, cashRec - splitTotal) : 0;
+
+      if (splitDisc > 0 && posManualDiscount > 0) {
+        posManualDiscount = Math.max(0, posManualDiscount - splitDisc);
+      }
 
       const baseCustomerName = posTableCustomer || 'Meja';
       const remainingPreview = posCart.filter(c => {
@@ -1757,8 +1804,8 @@
 
       const trx = recordPaidTransaction(
         splitItems,
-        splitTotal,
-        0,
+        splitSub,
+        splitDisc,
         splitTotal,
         payMethod,
         `${baseCustomerName} (Split)`,
@@ -3971,14 +4018,23 @@
       window.open(cleanWa ? `https://wa.me/${cleanWa}?text=${encodeURIComponent(msg)}` : `https://wa.me/?text=${encodeURIComponent(msg)}`, '_blank');
     }
 
-    // ==================== 2-WAY CLOUD SYNC ====================
+    // ==================== 2-WAY CLOUD SYNC (SERIAL QUEUE & ANTI-OVERWRITE) ====================
+    let _isSyncWorkerActive = false;
+    let _isPullingCloud = false;
+    let _lastLocalMutationAt = 0;
+    const SYNC_COOLDOWN_MS = 10000;
+
     function updateCloudIndicator(isSyncing = false) {
       const dot = document.getElementById('cloudStatusDot');
       const lbl = document.getElementById('headerCloudSyncLabel');
       const loginSt = document.getElementById('loginSyncStatusText');
       const hasUrl = Boolean((db.settings.webhookUrl || '').trim());
-      if (dot) dot.className = 'live-dot' + (!hasUrl || !navigator.onLine ? ' offline' : (isSyncing ? ' syncing' : ''));
-      if (lbl) lbl.textContent = !hasUrl ? 'Offline Lokal' : (isSyncing ? 'Syncing...' : 'Live Sync');
+      const busy = isSyncing || _isSyncWorkerActive || _isPullingCloud;
+      if (dot) dot.className = 'live-dot' + (!hasUrl || !navigator.onLine ? ' offline' : (busy ? ' syncing' : ''));
+      if (lbl) {
+        const qLen = (db.offlineQueue || []).length;
+        lbl.textContent = !hasUrl ? 'Offline Lokal' : (busy ? (qLen > 0 ? `Sync (${qLen})...` : 'Syncing...') : 'Live Sync');
+      }
       if (loginSt) loginSt.textContent = hasUrl ? 'Cloud: Terhubung' : 'Cloud: Mode Lokal';
     }
 
@@ -3986,50 +4042,72 @@
       syncMasterEvent('SYNC_MASTER_SNAPSHOT', { openOrders: db.openOrders });
     }
 
-    async function syncMasterEvent(eventType, data) {
+    function _getSyncDedupeKey(eventType, data) {
+      if (!data || typeof data !== 'object') return '';
+      if (eventType === 'UPSERT_INVENTORY' && data.code) return `UPSERT_INVENTORY:${data.code}`;
+      if (eventType === 'UPSERT_CUSTOMER' && data.id) return `UPSERT_CUSTOMER:${data.id}`;
+      if (eventType === 'OPEN_ORDER_UPSERT' && data.id) return `OPEN_ORDER_UPSERT:${data.id}`;
+      return '';
+    }
+
+    function syncMasterEvent(eventType, data) {
       const url = (db.settings.webhookUrl || '').trim();
       if (!url) return;
+      _lastLocalMutationAt = Date.now();
       const payload = { eventType, data, timestamp: new Date().toISOString() };
-      if (!navigator.onLine) {
+      const dedupeKey = _getSyncDedupeKey(eventType, data);
+      if (dedupeKey && db.offlineQueue.length > 0) {
+        const existingIdx = db.offlineQueue.findIndex(q => _getSyncDedupeKey(q.eventType, q.data) === dedupeKey);
+        if (existingIdx !== -1) {
+          db.offlineQueue[existingIdx] = payload;
+        } else {
+          db.offlineQueue.push(payload);
+        }
+      } else {
         db.offlineQueue.push(payload);
-        saveDB();
+      }
+      saveDB();
+      processSyncQueueSerial();
+    }
+
+    async function processSyncQueueSerial() {
+      const url = (db.settings.webhookUrl || '').trim();
+      if (!url || !navigator.onLine || _isSyncWorkerActive || db.offlineQueue.length === 0) {
+        updateCloudIndicator(false);
         return;
       }
+      _isSyncWorkerActive = true;
+      updateCloudIndicator(true);
       try {
-        updateCloudIndicator(true);
-        await fetch(url, {
-          method: 'POST',
-          mode: 'no-cors',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify(payload)
-        });
-      } catch (e) {
-        db.offlineQueue.push(payload);
-        saveDB();
+        while (navigator.onLine && db.offlineQueue.length > 0) {
+          const nextItem = db.offlineQueue[0];
+          try {
+            await fetch(url, {
+              method: 'POST',
+              mode: 'no-cors',
+              keepalive: true,
+              headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+              body: JSON.stringify(nextItem)
+            });
+            db.offlineQueue.shift();
+            _lastLocalMutationAt = Date.now();
+            saveDB();
+            updateCloudIndicator(true);
+          } catch (err) {
+            break;
+          }
+          if (db.offlineQueue.length > 0) {
+            await new Promise(r => setTimeout(r, 140));
+          }
+        }
       } finally {
-        setTimeout(() => updateCloudIndicator(false), 600);
+        _isSyncWorkerActive = false;
+        setTimeout(() => updateCloudIndicator(false), 300);
       }
     }
 
     async function flushOfflineQueue() {
-      const url = (db.settings.webhookUrl || '').trim();
-      if (!url || !navigator.onLine || db.offlineQueue.length === 0) return;
-      const batch = [...db.offlineQueue];
-      db.offlineQueue = [];
-      saveDB();
-      for (const item of batch) {
-        try {
-          await fetch(url, {
-            method: 'POST',
-            mode: 'no-cors',
-            headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-            body: JSON.stringify(item)
-          });
-        } catch (e) {
-          db.offlineQueue.push(item);
-        }
-      }
-      saveDB();
+      await processSyncQueueSerial();
     }
 
     async function pullFromCloudMaster(manual = false) {
@@ -4038,11 +4116,23 @@
         updateCloudIndicator(false);
         return;
       }
+      if (!manual) {
+        if (_isSyncWorkerActive || db.offlineQueue.length > 0 || _isPullingCloud) return;
+        if ((Date.now() - _lastLocalMutationAt) < SYNC_COOLDOWN_MS) return;
+      }
+      _isPullingCloud = true;
+      const pullStartedAt = Date.now();
       try {
         updateCloudIndicator(true);
-        await flushOfflineQueue();
+        if (db.offlineQueue.length > 0) {
+          await processSyncQueueSerial();
+          if (manual) await new Promise(r => setTimeout(r, 900));
+        }
         const res = await fetch(url + (url.includes('?') ? '&' : '?') + 't=' + Date.now());
         const json = await res.json();
+        if (!manual && (_lastLocalMutationAt > pullStartedAt || _isSyncWorkerActive || db.offlineQueue.length > 0)) {
+          return;
+        }
         if (json && json.status === 'ok') {
           if (json.outletProfile) db.settings = { ...db.settings, ...json.outletProfile, webhookUrl: url };
           if (Array.isArray(json.brands) && json.brands.length) db.brands = json.brands;
@@ -4085,7 +4175,7 @@
             db.openOrders = json.openOrders.filter(o => !recentlyClosedOpenOrderIds[o.id]);
           }
 
-          saveDB();
+          saveDB(true);
           if (!currentUser) {
             renderLoginStaffDropdown();
           } else {
@@ -4103,14 +4193,25 @@
       } catch (e) {
         if (manual) showToast('Gagal menarik data Cloud. Periksa koneksi / URL.', true);
       } finally {
+        _isPullingCloud = false;
         updateCloudIndicator(false);
       }
     }
 
     // ==================== INITIALIZE ====================
+    window.addEventListener('online', () => {
+      updateCloudIndicator();
+      processSyncQueueSerial();
+    });
+    window.addEventListener('offline', () => updateCloudIndicator());
+
     document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && currentUser) {
-        autoReconnectSavedPrinter(true);
+      if (document.visibilityState === 'visible') {
+        if (currentUser) autoReconnectSavedPrinter(true);
+        if (db.settings.webhookUrl && navigator.onLine) {
+          processSyncQueueSerial();
+          pullFromCloudMaster(false);
+        }
       }
     });
 
@@ -4127,11 +4228,13 @@
     restorePosSession();
     updateCloudIndicator();
     if (db.settings.webhookUrl && navigator.onLine) {
+      if (db.offlineQueue.length > 0) processSyncQueueSerial();
       pullFromCloudMaster(false);
     }
     setInterval(() => {
-      if (db.settings.webhookUrl && navigator.onLine && db.offlineQueue.length === 0) {
-        pullFromCloudMaster(false);
+      if (db.settings.webhookUrl && navigator.onLine) {
+        if (db.offlineQueue.length > 0) processSyncQueueSerial();
+        else pullFromCloudMaster(false);
       }
     }, 25000);
   </script>
