@@ -581,23 +581,21 @@
       } catch (e) {}
 
       const defaults = getDefaultTreasuryWallets();
-      const existingIds = new Set(db.treasuryWallets.map(w => String(w.id || '').trim()));
       const existingNames = new Set(db.treasuryWallets.map(w => String(w.name || '').trim().toLowerCase()));
 
-        defaults.forEach(defW => {
-          if (deletedIds.includes(defW.id)) return;
-          if (!existingNames.has(defW.name.toLowerCase())) {
-            const safeId = db.treasuryWallets.some(w => w.id === defW.id)
-             ? 'WLT-' + (db.treasuryWallets.length + 1) + '-' + String(Date.now()).slice(-3)
+      defaults.forEach(defW => {
+        if (deletedIds.includes(defW.id)) return;
+        if (!existingNames.has(defW.name.toLowerCase())) {
+          const safeId = db.treasuryWallets.some(w => w.id === defW.id)
+            ? 'WLT-' + (db.treasuryWallets.length + 1) + '-' + String(Date.now()).slice(-3)
             : defW.id;
-            const newWallet = { ...defW, id: safeId };
-            db.treasuryWallets.push(newWallet);
-            if (pushMissingToCloud) {
-              syncMasterEvent('UPSERT_TREASURY', newWallet);
-            }
+          const newWallet = { ...defW, id: safeId };
+          db.treasuryWallets.push(newWallet);
+          if (pushMissingToCloud) {
+            syncMasterEvent('UPSERT_TREASURY', newWallet);
           }
-        });
-
+        }
+      });
     }
 
     // ==================== MANAJEMEN KUNCI SESI LOGIN (ANTI-LOGOUT SAAT REFRESH) ====================
@@ -877,18 +875,30 @@
       );
     }
 
+    function getWalletDisplayPriority(w) {
+      const nm = String((w && w.name) || '').trim().toLowerCase();
+      const tp = String((w && w.accountType) || '').trim().toLowerCase();
+      if (nm.includes('laci') || tp.includes('cash outlet')) return 1;
+      if (nm.includes('qris') || (nm.includes('transfer') && !nm.includes('bank'))) return 2;
+      if (nm.includes('online') || tp.includes('online food')) return 3;
+      if (nm.includes('bank') || nm.includes('operasional') || tp.includes('bank account')) return 4;
+      if (nm.includes('brankas') || nm.includes('modal') || tp.includes('vault')) return 5;
+      return 99;
+    }
+
     function computeTreasuryBalances() {
       ensureDefaultTreasuryWallets(false);
       const paidTrxs = (db.transactions || []).filter(t => String(t.status || 'PAID').toUpperCase() === 'PAID');
       const cashflowList = db.cashflow || [];
 
-      return db.treasuryWallets.map(w => {
-        const wNameLower = String(w.name || '').trim().toLowerCase();
-          const wTypeLower = String(w.accountType || '').trim().toLowerCase();
-          const isCashLaci   = wNameLower.includes('laci') || wTypeLower.includes('cash outlet');
-          const isQrisTrf    = wNameLower.includes('qris') || (wNameLower.includes('transfer') && !wNameLower.includes('bank'));
-          const isOnlineFood = wNameLower.includes('online') || wTypeLower.includes('online food');
+      const orderedWallets = [...db.treasuryWallets].sort((a, b) => getWalletDisplayPriority(a) - getWalletDisplayPriority(b));
 
+      return orderedWallets.map(w => {
+        const wNameLower = String(w.name || '').trim().toLowerCase();
+        const wTypeLower = String(w.accountType || '').trim().toLowerCase();
+        const isCashLaci   = wNameLower.includes('laci') || wTypeLower.includes('cash outlet');
+        const isQrisTrf    = wNameLower.includes('qris') || (wNameLower.includes('transfer') && !wNameLower.includes('bank'));
+        const isOnlineFood = wNameLower.includes('online') || wTypeLower.includes('online food');
 
         let posIn = 0;
         paidTrxs.forEach(t => {
@@ -2705,7 +2715,7 @@
 
           <div class="bento-grid-4" style="margin-bottom:0;">
             ${wallets.map((w, idx) => `
-              <div class="kpi-tile ${idx === 0 ? 'dark' : idx === 1 ? 'yellow' : idx === 2 ? 'pink' : ''}" style="display:flex;flex-direction:column;justify-content:space-between;">
+              <div class="kpi-tile ${idx === 0 ? 'dark' : idx === 1 ? 'yellow' : idx === 2 ? 'pink' : idx === 3 ? 'yellow' : ''}" style="display:flex;flex-direction:column;justify-content:space-between;">
                 <div>
                   <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;">
                     <span class="kpi-label">${esc(w.accountType || 'REKENING')}${w.isMonitorOnly ? ' • MONITOR' : ''}</span>
@@ -2732,17 +2742,9 @@
       `;
     }
 
-    function openAdjustWalletModal(walletId) {
-      openWalletFormModal(walletId);
-    }
-
     function openInitialCapitalModal() {
       ensureDefaultTreasuryWallets(false);
-      const realWallets = (db.treasuryWallets || []).filter(w => {
-        const nm = String(w.name || '').toLowerCase();
-        const tp = String(w.accountType || '').toLowerCase();
-        return !(w.id === 'WLT-2' || w.id === 'WLT-3' || nm.includes('qris') || nm === 'rekening online');
-      });
+      const realWallets = [...(db.treasuryWallets || [])].sort((a, b) => getWalletDisplayPriority(a) - getWalletDisplayPriority(b));
       const totalInit = realWallets.reduce((s, w) => s + (Number(w.initialBalance) || 0), 0);
       openModal(`
         <h3 style="margin:0 0 6px;font-size:16px;">⚡ Pengaturan Modal &amp; Saldo Awal Multi-Rekening</h3>
@@ -4030,14 +4032,6 @@
         showToast('Logo resmi outlet siap disimpan.');
       };
       reader.readAsDataURL(file);
-    }
-
-    function resetOutletLogoOnly() {
-      db.settings.logoDataUrl = '';
-      saveDB();
-      const previewEl = document.getElementById('execLogoPreview');
-      if (previewEl) previewEl.src = DEFAULT_OUTLET_LOGO_URL;
-      showToast('Logo outlet dikembalikan ke default.');
     }
 
     function resetOutletLogoOnly() {
