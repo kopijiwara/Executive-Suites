@@ -419,10 +419,11 @@
       auditLogs: [],
       brandSettlements: [],
       treasuryWallets: [
-        { id: 'WLT-1', name: 'Kas Laci Outlet', accountType: 'Cash Outlet', initialBalance: 0, manualAdjustment: 0, note: 'Kas tunai operasional laci kasir', updatedAt: '' },
-        { id: 'WLT-2', name: 'Rekening Operasional Bank', accountType: 'Bank Account', initialBalance: 0, manualAdjustment: 0, note: 'Rekening BCA/Mandiri operasional & transfer', updatedAt: '' },
-        { id: 'WLT-3', name: 'Dompet QRIS & Online Food', accountType: 'E-Wallet / Settlement', initialBalance: 0, manualAdjustment: 0, note: 'Settlement QRIS, GoFood, GrabFood, ShopeeFood', updatedAt: '' },
-        { id: 'WLT-4', name: 'Brankas / Modal Utama', accountType: 'Vault / Capital', initialBalance: 0, manualAdjustment: 0, note: 'Dana cadangan & modal disetor', updatedAt: '' }
+        { id: 'WLT-1', name: 'Kas Laci Outlet', accountType: 'Cash Outlet', initialBalance: 0, manualAdjustment: 0, note: 'Transaksi uang tunai (Cash) di kasir', updatedAt: '' },
+        { id: 'WLT-2', name: 'Dompet QRIS & Transfer', accountType: 'E-Wallet / Non-Tunai Kasir', initialBalance: 0, manualAdjustment: 0, note: 'Transaksi non-tunai di kasir (QRIS, Transfer, Debit)', updatedAt: '' },
+        { id: 'WLT-3', name: 'Rekening Online', accountType: 'Online Food Settlement', initialBalance: 0, manualAdjustment: 0, note: 'Transaksi GoFood, GrabFood, ShopeeFood & potongan aplikasi online', updatedAt: '' },
+        { id: 'WLT-4', name: 'Rekening Operasional Bank', accountType: 'Bank Account', initialBalance: 0, manualAdjustment: 0, note: 'Rekening BCA/Mandiri operasional & transfer', updatedAt: '' },
+        { id: 'WLT-5', name: 'Brankas / Modal Utama', accountType: 'Vault / Capital', initialBalance: 0, manualAdjustment: 0, note: 'Dana cadangan & modal disetor', updatedAt: '' }
       ],
       debtReceivables: [],
       fixedAssets: [],
@@ -564,10 +565,11 @@
 
     function getDefaultTreasuryWallets() {
       return [
-        { id: 'WLT-1', name: 'Kas Laci Outlet', accountType: 'Cash Outlet', initialBalance: 0, manualAdjustment: 0, note: 'Kas tunai operasional laci kasir', updatedAt: '' },
-        { id: 'WLT-2', name: 'Rekening Operasional Bank', accountType: 'Bank Account', initialBalance: 0, manualAdjustment: 0, note: 'Rekening BCA/Mandiri operasional & transfer', updatedAt: '' },
-        { id: 'WLT-3', name: 'Dompet QRIS & Online Food', accountType: 'E-Wallet / Settlement', initialBalance: 0, manualAdjustment: 0, note: 'Settlement QRIS, GoFood, GrabFood, ShopeeFood', updatedAt: '' },
-        { id: 'WLT-4', name: 'Brankas / Modal Utama', accountType: 'Vault / Capital', initialBalance: 0, manualAdjustment: 0, note: 'Dana cadangan & modal disetor', updatedAt: '' }
+        { id: 'WLT-1', name: 'Kas Laci Outlet', accountType: 'Cash Outlet', initialBalance: 0, manualAdjustment: 0, note: 'Transaksi uang tunai (Cash) di kasir', updatedAt: '' },
+        { id: 'WLT-2', name: 'Dompet QRIS & Transfer', accountType: 'E-Wallet / Non-Tunai Kasir', initialBalance: 0, manualAdjustment: 0, note: 'Transaksi non-tunai di kasir (QRIS, Transfer, Debit)', updatedAt: '' },
+        { id: 'WLT-3', name: 'Rekening Online', accountType: 'Online Food Settlement', initialBalance: 0, manualAdjustment: 0, note: 'Transaksi GoFood, GrabFood, ShopeeFood & potongan aplikasi online', updatedAt: '' },
+        { id: 'WLT-4', name: 'Rekening Operasional Bank', accountType: 'Bank Account', initialBalance: 0, manualAdjustment: 0, note: 'Rekening BCA/Mandiri operasional & transfer', updatedAt: '' },
+        { id: 'WLT-5', name: 'Brankas / Modal Utama', accountType: 'Vault / Capital', initialBalance: 0, manualAdjustment: 0, note: 'Dana cadangan & modal disetor', updatedAt: '' }
       ];
     }
 
@@ -878,45 +880,43 @@
       return db.treasuryWallets.map(w => {
         const wNameLower = String(w.name || '').trim().toLowerCase();
         const wTypeLower = String(w.accountType || '').trim().toLowerCase();
-        const isCashLaci = w.id === 'WLT-1' || wNameLower.includes('laci') || wTypeLower.includes('cash outlet');
-        const isBank     = w.id === 'WLT-2' || wNameLower.includes('bank') || wTypeLower.includes('bank');
-        const isQris     = w.id === 'WLT-3' || wNameLower.includes('qris') || wNameLower.includes('online') || wTypeLower.includes('e-wallet');
+        const isCashLaci   = w.id === 'WLT-1' || wNameLower.includes('laci') || wTypeLower.includes('cash outlet');
+        const isQrisTrf    = w.id === 'WLT-2' || wNameLower.includes('qris') || wNameLower.includes('transfer');
+        const isOnlineFood = w.id === 'WLT-3' || wNameLower === 'rekening online' || wTypeLower.includes('online food');
 
         let posIn = 0;
         paidTrxs.forEach(t => {
           const explicitW = String(t.wallet || '').trim().toLowerCase();
           const pm = String(t.paymentMethod || '').toLowerCase();
           const amt = Number(t.total) || 0;
-          const isNonCash = isNonCashPaymentMethod(pm);
+          const isOnlineTrx = /gofood|grabfood|shopeefood|online/i.test(pm);
+          const isNonCashKasir = isNonCashPaymentMethod(pm) && !isOnlineTrx;
 
-          if (isQris) {
-            if (isNonCash) posIn += amt;
-          } else if (isBank) {
-            if (explicitW === wNameLower || (isNonCash && (!explicitW || explicitW === 'dompet qris & online food'))) {
-              posIn += amt;
-            }
-          } else if (isCashLaci) {
-            if (explicitW === wNameLower || (!explicitW && !isNonCash)) {
-              posIn += amt;
-            }
-          } else if (explicitW && explicitW === wNameLower) {
+          if (explicitW && explicitW === wNameLower) {
             posIn += amt;
+          } else if (!explicitW) {
+            if (isCashLaci && !isOnlineTrx && !isNonCashKasir) {
+              posIn += amt;
+            } else if (isQrisTrf && isNonCashKasir) {
+              posIn += amt;
+            } else if (isOnlineFood && isOnlineTrx) {
+              posIn += amt;
+            }
           }
         });
 
         let cfNet = 0;
-        if (!isQris) {
-          cashflowList.forEach(c => {
-            const targetW = String(c.wallet || '').trim().toLowerCase();
-            if (targetW && targetW === wNameLower) {
-              const amt = Number(c.amount) || 0;
-              cfNet += (c.type === 'OUT' ? -amt : amt);
-            }
-          });
-        }
+        cashflowList.forEach(c => {
+          const targetW = String(c.wallet || '').trim().toLowerCase();
+          if (targetW && targetW === wNameLower) {
+            const amt = Number(c.amount) || 0;
+            cfNet += (c.type === 'OUT' ? -amt : amt);
+          }
+        });
+
         const autoFlow = posIn + cfNet;
         const balance = (Number(w.initialBalance) || 0) + (Number(w.manualAdjustment) || 0) + autoFlow;
-        return { ...w, posIn, cfNet, autoFlow, balance, isMonitorOnly: isQris };
+        return { ...w, posIn, cfNet, autoFlow, balance, isMonitorOnly: false };
       });
     }
 
@@ -942,11 +942,14 @@
       const grossProfit = grossSales - totalHpp;
       const avgBasket = paidTrxs.length > 0 ? Math.round(grossSales / paidTrxs.length) : 0;
 
+      const onlineFoodCut = db.cashflow
+        .filter(c => c.type === 'OUT' && inRange(c.date, bounds) && /potongan online food/i.test(c.category))
+        .reduce((s, c) => s + c.amount, 0);
       const opsExpense = db.cashflow
-        .filter(c => c.type === 'OUT' && inRange(c.date, bounds) && !isNonOperationalCashflow(c))
+        .filter(c => c.type === 'OUT' && inRange(c.date, bounds) && !isNonOperationalCashflow(c) && !/potongan online food/i.test(c.category))
         .reduce((s, c) => s + c.amount, 0);
       const wageExpense = db.attendance.filter(a => inRange(a.date, bounds)).reduce((s, a) => s + (a.wageEarned || 0), 0);
-      const netProfit = grossProfit - opsExpense - wageExpense;
+      const netProfit = grossProfit - onlineFoodCut - opsExpense - wageExpense;
 
       // 1. Data Grafik Komparasi Periode
       const compData = computeSalesComparison(dashCompareMode);
@@ -1240,7 +1243,8 @@
               <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #F1F5F3;"><span>Pendapatan Penjualan Lunas</span><strong>${formatRp(grossSales)}</strong></div>
               <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #F1F5F3;color:#BE185D;"><span>Harga Pokok Penjualan (HPP)</span><strong>-${formatRp(totalHpp)}</strong></div>
               <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #F1F5F3;background:var(--green-soft);padding-inline:8px;border-radius:8px;"><span><strong>Laba Kotor</strong></span><strong>${formatRp(grossProfit)}</strong></div>
-              <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #F1F5F3;color:#BE185D;"><span>Biaya Operasional Keluar</span><strong>-${formatRp(opsExpense)}</strong></div>
+              <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #F1F5F3;color:#BE185D;"><span>Potongan Online Food (Variable Cost)</span><strong>-${formatRp(onlineFoodCut)}</strong></div>
+              <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #F1F5F3;color:#BE185D;"><span>Biaya Operasional Outlet (Variable Cost)</span><strong>-${formatRp(opsExpense)}</strong></div>
               <div style="display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid #F1F5F3;color:#BE185D;"><span>Beban Upah / Gaji Staf</span><strong>-${formatRp(wageExpense)}</strong></div>
               <div style="display:flex;justify-content:space-between;padding:9px 8px;margin-top:4px;background:var(--yellow);border-radius:10px;font-size:14px;"><span><strong>LABA BERSIH (NET PROFIT)</strong></span><strong>${formatRp(netProfit)}</strong></div>
             </div>
@@ -2412,9 +2416,15 @@
       const grossSales = paidTrxs.reduce((s, t) => s + t.total, 0);
       const totalHpp = paidTrxs.reduce((s, t) => s + (t.items || []).reduce((si, it) => si + ((it.cost || 0) * it.qty), 0), 0);
       const grossProfit = grossSales - totalHpp;
-      const opsExpense = db.cashflow.filter(c => c.type === 'OUT' && inRange(c.date, bounds) && !/setoran brand/i.test(c.category)).reduce((s, c) => s + c.amount, 0);
+      const onlineFoodCut = db.cashflow.filter(c => c.type === 'OUT' && inRange(c.date, bounds) && /potongan online food/i.test(c.category)).reduce((s, c) => s + c.amount, 0);
+      const onlineFoodCut = db.cashflow
+        .filter(c => c.type === 'OUT' && inRange(c.date, bounds) && /potongan online food/i.test(c.category))
+        .reduce((s, c) => s + c.amount, 0);
+      const opsExpense = db.cashflow
+        .filter(c => c.type === 'OUT' && inRange(c.date, bounds) && !isNonOperationalCashflow(c) && !/potongan online food/i.test(c.category))
+        .reduce((s, c) => s + c.amount, 0);
       const wageExpense = db.attendance.filter(a => inRange(a.date, bounds)).reduce((s, a) => s + (a.wageEarned || 0), 0);
-      const netProfit = grossProfit - opsExpense - wageExpense;
+      const netProfit = grossProfit - onlineFoodCut - opsExpense - wageExpense;
 
       box.innerHTML = `
         <div class="bento-card">
@@ -2432,7 +2442,11 @@
             <div class="kpi-tile dark"><div class="kpi-label">Pendapatan Lunas</div><div class="kpi-value">${formatRp(grossSales)}</div></div>
             <div class="kpi-tile"><div class="kpi-label">Total HPP Terjual</div><div class="kpi-value">${formatRp(totalHpp)}</div></div>
             <div class="kpi-tile yellow"><div class="kpi-label">Laba Kotor</div><div class="kpi-value">${formatRp(grossProfit)}</div></div>
-            <div class="kpi-tile pink"><div class="kpi-label">Net Profit Outlet</div><div class="kpi-value">${formatRp(netProfit)}</div></div>
+            <div class="kpi-tile pink">
+              <div class="kpi-label">Net Profit Outlet</div>
+              <div class="kpi-value">${formatRp(netProfit)}</div>
+              <div class="kpi-sub">Pot. Online Food: ${formatRp(onlineFoodCut)} • Ops Var: ${formatRp(opsExpense)}</div>
+            </div>
           </div>
         </div>
       `;
@@ -2498,7 +2512,7 @@
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
             <div>
               <h3 style="margin:0;font-size:16px;">Settlement &amp; Bagi Hasil Brand Owner (${esc(bounds.label)})</h3>
-              <div style="font-size:12px;color:var(--text-muted);">Beban gaji bersifat fleksibel: dapat dikunci manual jika ada tambahan <em>manpower casual harian</em>.</div>
+              <div style="font-size:12px;color:var(--text-muted);">Potongan Online Food &amp; Beban Operasional Outlet bersifat <strong>Variable Cost tersendiri</strong> (tidak memotong hak masing-masing brand). Beban gaji bersifat fleksibel.</div>
             </div>
             <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
               <select class="styled-select" style="width:auto;" onchange="finSettlementPeriod=this.value;renderWorkspace();">
@@ -2722,7 +2736,7 @@
       const realWallets = (db.treasuryWallets || []).filter(w => {
         const nm = String(w.name || '').toLowerCase();
         const tp = String(w.accountType || '').toLowerCase();
-        return !(w.id === 'WLT-3' || nm.includes('qris') || nm.includes('online') || tp.includes('e-wallet'));
+        return !(w.id === 'WLT-2' || w.id === 'WLT-3' || nm.includes('qris') || nm === 'rekening online');
       });
       const totalInit = realWallets.reduce((s, w) => s + (Number(w.initialBalance) || 0), 0);
       openModal(`
@@ -3023,7 +3037,9 @@
         </div>
         <div style="margin-bottom:8px;">
           <label class="field-label">Kategori Akun (Standar Pembukuan)</label>
-          <select id="flCat" class="styled-select">
+          <select id="flCat" class="styled-select" onchange="if(this.value.includes('Potongan Online Food')){ document.getElementById('flWallet').value='Rekening Online'; document.getElementById('flType').value='OUT'; }">
+            <option value="Potongan Online Food (Variable Cost)">Potongan Online Food (Variable Cost)</option>
+            <option value="Beban Operasional Outlet (Variable Cost)">Beban Operasional Outlet (Variable Cost)</option>
             <option value="Modal Awal">Modal Awal</option>
             <option value="Commitment Fee">Commitment Fee</option>
             <option value="Gaji Management">Gaji Management</option>
