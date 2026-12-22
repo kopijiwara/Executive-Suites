@@ -1076,9 +1076,14 @@
       const shiftTrxs = db.transactions.filter(t => t.status === 'PAID' && isRecordInActiveShift(t));
       const cashSales = shiftTrxs.filter(t => t.paymentMethod === 'Cash').reduce((s, t) => s + t.total, 0);
       const nonCashSales = shiftTrxs.filter(t => t.paymentMethod !== 'Cash').reduce((s, t) => s + t.total, 0);
-      const shiftLogs = db.cashflow.filter(c => isRecordInActiveShift(c));
-      const cashIn = shiftLogs.filter(c => c.type === 'IN').reduce((s, c) => s + c.amount, 0);
-      const cashOut = shiftLogs.filter(c => c.type === 'OUT').reduce((s, c) => s + c.amount, 0);
+      const shiftLogs = db.cashflow.filter(c => {
+        const w = String(c.wallet || 'Kas Laci Outlet').trim().toLowerCase();
+        const isLaci = w === 'kas laci outlet' || w.includes('laci');
+        return isLaci && isRecordInActiveShift(c);
+      });
+      const cashIn = shiftLogs.filter(c => c.type === 'IN').reduce((s, c) => s + (Number(c.amount) || 0), 0);
+      const cashOut = shiftLogs.filter(c => c.type === 'OUT').reduce((s, c) => s + (Number(c.amount) || 0), 0);
+
       const openingCash = Number(db.shift.openingCash) || 0;
       const expectedCash = openingCash + cashSales + cashIn - cashOut;
       return { isOpen: true, openedBy: db.shift.openedBy, openedAt: db.shift.openedAt, openingCash, cashSales, nonCashSales, cashIn, cashOut, expectedCash };
@@ -2363,7 +2368,11 @@
     // ==================== TAB 3: KAS KASIR ====================
     function renderDrawerTab(area) {
       const drawer = getDrawerLiveCashState();
-      const logs = db.shift.isOpen ? db.cashflow.filter(c => isRecordInActiveShift(c)) : db.cashflow.filter(c => c.date === todayISO());
+            const logs = (db.shift.isOpen ? db.cashflow.filter(c => isRecordInActiveShift(c)) : db.cashflow.filter(c => c.date === todayISO()))
+        .filter(c => {
+          const w = String(c.wallet || 'Kas Laci Outlet').trim().toLowerCase();
+          return w === 'kas laci outlet' || w.includes('laci');
+        });
       area.innerHTML = `
         <div class="bento-grid-4" style="margin-bottom:14px;">
           <div class="kpi-tile dark">
@@ -3331,9 +3340,14 @@
       }
       const actualCash = Number(document.getElementById('closingActualCash').value) || 0;
       const shiftTrxs = db.shift.isOpen ? db.transactions.filter(t => t.status === 'PAID' && isRecordInActiveShift(t)) : db.transactions.filter(t => t.date === todayISO() && t.status === 'PAID');
-      const shiftLogs = db.shift.isOpen ? db.cashflow.filter(c => isRecordInActiveShift(c)) : db.cashflow.filter(c => c.date === todayISO());
-      const cashIn = shiftLogs.filter(c => c.type === 'IN').reduce((s, c) => s + c.amount, 0);
-      const cashOut = shiftLogs.filter(c => c.type === 'OUT').reduce((s, c) => s + c.amount, 0);
+      const shiftLogs = (db.shift.isOpen ? db.cashflow.filter(c => isRecordInActiveShift(c)) : db.cashflow.filter(c => c.date === todayISO()))
+        .filter(c => {
+          const w = String(c.wallet || 'Kas Laci Outlet').trim().toLowerCase();
+          return w === 'kas laci outlet' || w.includes('laci');
+        });
+      const cashIn = shiftLogs.filter(c => c.type === 'IN').reduce((s, c) => s + (Number(c.amount) || 0), 0);
+      const cashOut = shiftLogs.filter(c => c.type === 'OUT').reduce((s, c) => s + (Number(c.amount) || 0), 0);
+
 
       const closingRecord = {
         id: 'CLS-' + Date.now().toString().slice(-6),
