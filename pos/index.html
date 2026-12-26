@@ -2891,12 +2891,22 @@
       `;
     }
 
+    function sortLogsNewestFirst(list) {
+      return [...(list || [])].sort((a, b) => {
+        const dtA = `${normalizeCloudDate(a.date)} ${String(a.time || '00:00').slice(0, 5)}`;
+        const dtB = `${normalizeCloudDate(b.date)} ${String(b.time || '00:00').slice(0, 5)}`;
+        if (dtB !== dtA) return dtB.localeCompare(dtA);
+        return String(b.id || '').localeCompare(String(a.id || ''));
+      });
+    }
+
     function renderInvBatchSubtab(box) {
       const prebatchItems = db.inventory.filter(i => i.itemType === 'PREBATCH');
-      const totalPages = Math.max(1, Math.ceil(db.batchLogs.length / invPageSize));
+      const sortedBatchLogs = sortLogsNewestFirst(db.batchLogs);
+      const totalPages = Math.max(1, Math.ceil(sortedBatchLogs.length / invPageSize));
       if (invPage > totalPages) invPage = totalPages;
       const startIdx = (invPage - 1) * invPageSize;
-      const pageRows = db.batchLogs.slice(startIdx, startIdx + invPageSize);
+      const pageRows = sortedBatchLogs.slice(startIdx, startIdx + invPageSize);
 
       box.innerHTML = `
         <div class="bento-card">
@@ -2946,7 +2956,7 @@
           </div>
 
           <div class="pagination-bar">
-            <span>Menampilkan ${db.batchLogs.length === 0 ? 0 : startIdx + 1}–${Math.min(db.batchLogs.length, startIdx + invPageSize)} dari ${db.batchLogs.length} log</span>
+            <span>Menampilkan ${sortedBatchLogs.length === 0 ? 0 : startIdx + 1}–${Math.min(sortedBatchLogs.length, startIdx + invPageSize)} dari ${sortedBatchLogs.length} log</span>
             <div style="display:flex;gap:6px;align-items:center;">
               <button class="btn btn-soft btn-sm" ${invPage <= 1 ? 'disabled' : ''} onclick="invPage--;renderWorkspace();">Sebelumnya</button>
               <span>Hal ${invPage} / ${totalPages}</span>
@@ -3217,10 +3227,11 @@
     }
 
     function renderInvLogsSubtab(box) {
-      const totalPages = Math.max(1, Math.ceil(db.stockLogs.length / invPageSize));
+      const sortedStockLogs = sortLogsNewestFirst(db.stockLogs);
+      const totalPages = Math.max(1, Math.ceil(sortedStockLogs.length / invPageSize));
       if (invPage > totalPages) invPage = totalPages;
       const startIdx = (invPage - 1) * invPageSize;
-      const pageRows = db.stockLogs.slice(startIdx, startIdx + invPageSize);
+      const pageRows = sortedStockLogs.slice(startIdx, startIdx + invPageSize);
 
       box.innerHTML = `
         <div class="bento-card">
@@ -3250,7 +3261,7 @@
             </table>
           </div>
           <div class="pagination-bar">
-            <span>Menampilkan ${db.stockLogs.length === 0 ? 0 : startIdx + 1}–${Math.min(db.stockLogs.length, startIdx + invPageSize)} dari ${db.stockLogs.length} log</span>
+            <span>Menampilkan ${sortedStockLogs.length === 0 ? 0 : startIdx + 1}–${Math.min(sortedStockLogs.length, startIdx + invPageSize)} dari ${sortedStockLogs.length} log</span>
             <div style="display:flex;gap:6px;align-items:center;">
               <button class="btn btn-soft btn-sm" ${invPage <= 1 ? 'disabled' : ''} onclick="invPage--;renderWorkspace();">Sebelumnya</button>
               <span>Hal ${invPage} / ${totalPages}</span>
