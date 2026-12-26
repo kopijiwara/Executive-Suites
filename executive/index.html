@@ -443,7 +443,8 @@
         retainedPct: 25
       },
       products: [],
-      categories: ['Favorit', 'Menu Paket', 'Kopi Jiwara', 'Ayam Jiwara', 'Jovangels', 'Jihyo Dimsum', 'Paket Online'],
+        variantGroups: [],
+        categories: ['Favorit', 'Menu Paket', 'Kopi Jiwara', 'Ayam Jiwara', 'Jovangels', 'Jihyo Dimsum', 'Paket Online'],
       inventory: [],
       batchRecipes: [],
       batchLogs: [],
@@ -631,11 +632,12 @@
           flushSaveDBNow();
         }
       } catch (e) {}
-      ensureDefaultTreasuryWallets(false);
-      if (!dashCustomStart) dashCustomStart = todayISO();
-      if (!dashCustomEnd) dashCustomEnd = todayISO();
-      if (!finSettlementCustomStart) finSettlementCustomStart = todayISO();
-      if (!finSettlementCustomEnd) finSettlementCustomEnd = todayISO();
+      if (!Array.isArray(db.variantGroups)) db.variantGroups = [];
+        ensureDefaultTreasuryWallets(false);
+        if (!dashCustomStart) dashCustomStart = todayISO();
+        if (!dashCustomEnd) dashCustomEnd = todayISO();
+        if (!finSettlementCustomStart) finSettlementCustomStart = todayISO();
+        if (!finSettlementCustomEnd) finSettlementCustomEnd = todayISO();
     }
 
     function getDefaultTreasuryWallets() {
@@ -1635,6 +1637,8 @@
 
           <div id="execProdPagBar" class="pagination-bar"></div>
         </div>
+
+        ${buildMasterVariantCardHtml()}
       `;
 
       refreshExecProdTableOnly();
@@ -1710,7 +1714,7 @@
               </td>
               <td style="white-space:nowrap;">
                 <button class="btn btn-yellow btn-sm" onclick="openProductRecipeOnlyModal('${esc(p.id)}')">Resep</button>
-                <button class="btn btn-indigo btn-sm" onclick="openVariantEditorModal('${esc(p.id)}')">Varian${Array.isArray(p.variants) && p.variants.length > 0 ? ' (' + p.variants.length + ')' : ''}</button>
+                <button class="btn btn-indigo btn-sm" onclick="openVariantEditorModal('${esc(p.id)}')">Varian${resolveProductVariants(p).length > 0 ? ' (' + resolveProductVariants(p).length + ')' : ''}</button>
                 <button class="btn btn-soft btn-sm" onclick="openProductEditorModal('${esc(p.id)}')">Edit</button>
                 <button class="btn btn-danger btn-sm" onclick="deleteProductExec('${esc(p.sku)}')">Hapus</button>
               </td>
@@ -1956,8 +1960,8 @@
 
         <div style="background:#F5F3FF;border:1px solid #DDD6FE;border-radius:12px;padding:9px 12px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
           <div style="font-size:12px;color:#4C1D95;">
-            ${p && Array.isArray(p.variants) && p.variants.length > 0
-              ? `<strong>Varian aktif: ${p.variants.length} grup</strong> (${esc(p.variants.map(v => v.group).join(', '))})`
+          ${p && resolveProductVariants(p).length > 0
+              ? `<strong>Varian aktif: ${resolveProductVariants(p).length} grup</strong> (${esc(resolveProductVariants(p).map(v => v.group).join(', '))})`
               : (p ? `Belum ada varian khusus (1-klik masuk keranjang POS)` : `Simpan produk terlebih dahulu untuk mengatur varian lewat tombol <strong>Varian</strong> di tabel.`)}
           </div>
           ${p ? `<button type="button" class="btn btn-indigo btn-sm" onclick="openVariantEditorModal('${esc(p.id)}')">Atur Varian &rarr;</button>` : ''}
@@ -2028,7 +2032,8 @@
         includeCommissionShare: document.getElementById('epCommShare').checked,
         includeSalaryShare: document.getElementById('epSalShare').checked,
         recipe: window._tempRecipeRows || [],
-        variants: existingProd && Array.isArray(existingProd.variants) ? existingProd.variants : []
+        variantGroupIds: existingProd && Array.isArray(existingProd.variantGroupIds) ? existingProd.variantGroupIds : [],
+          variants: existingProd && Array.isArray(existingProd.variants) ? existingProd.variants : []
       };
       const idx = db.products.findIndex(x => x.id === existingId || x.sku === sku);
       if (idx !== -1) db.products[idx] = obj;
@@ -4412,6 +4417,7 @@
           if (json.budgetEnvelopes) db.budgetEnvelopes = { ...db.budgetEnvelopes, ...json.budgetEnvelopes };
           if (json.manualPeriodSalary !== undefined) db.manualPeriodSalary = json.manualPeriodSalary;
           if (Array.isArray(json.products) && json.products.length > 0) db.products = json.products;
+          if (Array.isArray(json.variantGroups)) db.variantGroups = json.variantGroups;
           if (Array.isArray(json.categories) && json.categories.length > 0) db.categories = json.categories;
           if (Array.isArray(json.inventory)) db.inventory = json.inventory;
           if (Array.isArray(json.batchRecipes)) db.batchRecipes = json.batchRecipes;
@@ -4478,294 +4484,574 @@
     if (db.settings.webhookUrl && navigator.onLine) {
       processExecSyncQueueSerial().then(() => pullFromCloudMaster(false));
     }
-        // ==================== STATE & FUNGSI EDITOR VARIAN PRODUK ====================
-    let _editingProductVariants = [];
+    // ==================== MASTER GRUP VARIAN TERPISAH (DENGAN RESEP BAHAN BAKU) ====================
+    let _editingMasterVarOpts = [];
+    let _linkVarGroupId = null;
+    let _linkVarSelectedProductIds = new Set();
 
-    function initProductVariantEditor(existingVariants) {
-      _editingProductVariants = Array.isArray(existingVariants)
-        ? JSON.parse(JSON.stringify(existingVariants))
-        : [];
-      renderProductVariantEditor();
+    function ensureVariantGroupsArray() {
+      if (!Array.isArray(db.variantGroups)) db.variantGroups = [];
+      return db.variantGroups;
     }
 
-    function renderProductVariantEditor() {
-      const box = document.getElementById('prodVariantEditorList');
-      if (!box) return;
-      if (_editingProductVariants.length === 0) {
-        box.innerHTML = `<div style="font-size:11.5px;color:var(--text-muted);padding:8px 0;">Belum ada varian khusus. Produk ini akan langsung masuk ke keranjang POS tanpa popup varian.</div>`;
-        return;
+    function getLinkedProductsForVariantGroup(groupId) {
+      return (db.products || []).filter(p =>
+        Array.isArray(p.variantGroupIds) && p.variantGroupIds.includes(groupId)
+      );
+    }
+
+    function resolveProductVariants(product) {
+      if (!product) return [];
+      const master = ensureVariantGroupsArray();
+      if (Array.isArray(product.variantGroupIds) && product.variantGroupIds.length > 0) {
+        return product.variantGroupIds
+          .map(id => master.find(g => g.id === id))
+          .filter(Boolean)
+          .map(g => ({
+            id: g.id,
+            group: g.group,
+            required: Boolean(g.required),
+            options: JSON.parse(JSON.stringify(Array.isArray(g.options) ? g.options : []))
+          }));
+      }
+      return Array.isArray(product.variants) ? product.variants : [];
+    }
+
+    function syncProductVariantsCache(product) {
+      product.variants = resolveProductVariants(product);
+    }
+
+    function syncAllProductsVariantsCache() {
+      (db.products || []).forEach(p => {
+        if (Array.isArray(p.variantGroupIds)) syncProductVariantsCache(p);
+      });
+    }
+
+    // ---------- MIGRASI 1-KLIK VARIAN LAMA -> MASTER GRUP VARIAN ----------
+    function migrateLegacyProductVariants() {
+      const master = ensureVariantGroupsArray();
+      let createdGroups = 0;
+      let migratedProducts = 0;
+
+      (db.products || []).forEach(p => {
+        if (!Array.isArray(p.variants) || p.variants.length === 0) return;
+        if (!Array.isArray(p.variantGroupIds)) p.variantGroupIds = [];
+
+        p.variants.forEach(vg => {
+          const cleanGroup = String(vg.group || '').trim();
+          const cleanOpts = (vg.options || []).map(o => {
+            const obj = {
+              label: String(o.label || '').trim(),
+              priceAdd: Math.max(0, Number(o.priceAdd) || 0)
+            };
+            const rAdd = (Array.isArray(o.recipeAdd) ? o.recipeAdd : [])
+              .filter(r => r.code && Number(r.qty) !== 0)
+              .map(r => ({ code: String(r.code).trim(), name: String(r.name || '').trim(), qty: Number(r.qty) || 0 }));
+            if (rAdd.length > 0) obj.recipeAdd = rAdd;
+            return obj;
+          }).filter(o => o.label !== '');
+
+          if (!cleanGroup || cleanOpts.length === 0) return;
+
+          const sig = JSON.stringify({ g: cleanGroup.toLowerCase(), r: Boolean(vg.required), o: cleanOpts });
+          let existing = master.find(m => JSON.stringify({
+            g: String(m.group || '').toLowerCase(),
+            r: Boolean(m.required),
+            o: (m.options || []).map(x => {
+              const ox = { label: String(x.label || '').trim(), priceAdd: Math.max(0, Number(x.priceAdd) || 0) };
+              if (Array.isArray(x.recipeAdd) && x.recipeAdd.length > 0) {
+                ox.recipeAdd = x.recipeAdd.map(r => ({ code: String(r.code).trim(), name: String(r.name || '').trim(), qty: Number(r.qty) || 0 }));
+              }
+              return ox;
+            })
+          }) === sig);
+
+          if (!existing) {
+            existing = {
+              id: 'VAR-' + Date.now().toString(36).toUpperCase() + '-' + Math.floor(Math.random() * 900 + 100),
+              group: cleanGroup,
+              required: Boolean(vg.required),
+              options: cleanOpts
+            };
+            master.push(existing);
+            createdGroups++;
+          }
+
+          if (!p.variantGroupIds.includes(existing.id)) p.variantGroupIds.push(existing.id);
+        });
+
+        migratedProducts++;
+      });
+
+      syncAllProductsVariantsCache();
+      saveDB();
+      syncMasterEvent('SYNC_MASTER_SNAPSHOT', { variantGroups: master, products: db.products });
+      showToast(`Migrasi selesai: ${createdGroups} grup baru, ${migratedProducts} produk terhubung.`);
+      renderMasterVariantSection();
+      refreshExecProdTableOnly();
+    }
+
+    // ---------- CARD TABEL MASTER GRUP VARIAN ----------
+    function buildMasterVariantCardHtml() {
+      const master = ensureVariantGroupsArray();
+      const hasLegacyOnly = (db.products || []).some(p =>
+        Array.isArray(p.variants) && p.variants.length > 0 &&
+        (!Array.isArray(p.variantGroupIds) || p.variantGroupIds.length === 0)
+      );
+
+      return `
+        <div id="masterVariantCard" class="bento-card" style="margin-top:16px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
+            <div>
+              <h3 style="margin:0;font-size:16px;">Master Grup Varian Produk (${master.length} Grup)</h3>
+              <div style="font-size:12px;color:var(--text-muted);">Kelola opsi varian &amp; penyesuaian bahan baku sekali di sini, lalu hubungkan ke banyak produk sekaligus.</div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              ${hasLegacyOnly ? `<button type="button" class="btn btn-soft btn-sm" onclick="migrateLegacyProductVariants()">Migrasi Varian Lama</button>` : ''}
+              <button type="button" class="btn btn-yellow btn-sm" onclick="openMasterVariantGroupModal()">+ Tambah Grup Varian</button>
+            </div>
+          </div>
+
+          <div class="table-box">
+            <table class="compact-table">
+              <thead>
+                <tr>
+                  <th>Nama Grup</th>
+                  <th>Sifat</th>
+                  <th>Daftar Opsi, +Harga &amp; Resep</th>
+                  <th>Produk Terhubung</th>
+                  <th>Aksi</th>
+                </tr>
+              </thead>
+              <tbody id="masterVariantTableBody">
+                ${buildMasterVariantRowsHtml()}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      `;
+    }
+
+    function buildMasterVariantRowsHtml() {
+      const master = ensureVariantGroupsArray();
+      if (master.length === 0) {
+        return `<tr><td colspan="5" style="text-align:center;padding:18px;color:var(--text-muted);">Belum ada Master Grup Varian. Klik "+ Tambah Grup Varian" untuk mulai membuat.</td></tr>`;
       }
 
+      return master.map(g => {
+        const linked = getLinkedProductsForVariantGroup(g.id);
+        const optsPreview = (g.options || []).map(o => {
+          const rCount = Array.isArray(o.recipeAdd) ? o.recipeAdd.length : 0;
+          return `${esc(o.label)}${Number(o.priceAdd) > 0 ? ` (+${formatRp(o.priceAdd)})` : ''}${rCount > 0 ? ` <span class="badge-pill badge-green" style="font-size:9px;">${rCount} resep</span>` : ''}`;
+        }).join(', ');
+
+        return `
+          <tr>
+            <td><strong>${esc(g.group)}</strong><div style="font-size:10.5px;color:var(--text-muted);"><code>${esc(g.id)}</code></div></td>
+            <td>${g.required ? '<span class="badge-pill badge-yellow">Wajib</span>' : '<span class="badge-pill badge-green">Opsional</span>'}</td>
+            <td style="font-size:11.5px;max-width:300px;">${optsPreview || '-'}</td>
+            <td>
+              <strong>${linked.length} Produk</strong>
+              ${linked.length > 0 ? `<div style="font-size:10.5px;color:var(--text-muted);">${linked.slice(0, 3).map(x => esc(x.name)).join(', ')}${linked.length > 3 ? ` +${linked.length - 3} lainnya` : ''}</div>` : ''}
+            </td>
+            <td style="white-space:nowrap;">
+              <button type="button" class="btn btn-indigo btn-sm" onclick="openLinkVariantToProductsModal('${esc(g.id)}')">Hubungkan Produk</button>
+              <button type="button" class="btn btn-soft btn-sm" onclick="openMasterVariantGroupModal('${esc(g.id)}')">Edit</button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="deleteMasterVariantGroup('${esc(g.id)}')">Hapus</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderMasterVariantSection() {
+      const container = document.getElementById('masterVariantCard');
+      if (container) container.outerHTML = buildMasterVariantCardHtml();
+      else renderWorkspace();
+    }
+
+    // ---------- MODAL TAMBAH / EDIT GRUP VARIAN MASTER (+ RECIPE ADD) ----------
+    function openMasterVariantGroupModal(groupId = null) {
+      const master = ensureVariantGroupsArray();
+      const existing = groupId ? master.find(g => g.id === groupId) : null;
+
+      _editingMasterVarOpts = existing && Array.isArray(existing.options)
+        ? JSON.parse(JSON.stringify(existing.options))
+        : [{ label: '', priceAdd: 0, recipeAdd: [] }];
+
+      openModal(`
+        <h3 style="margin:0 0 8px;font-size:16px;">${existing ? 'Edit Grup Varian Master' : 'Tambah Grup Varian Master'}</h3>
+        <div style="display:grid;gap:10px;">
+          <div>
+            <label class="field-label">Nama Grup Varian</label>
+            <input id="mvGroupName" type="text" class="styled-input" placeholder="mis: Level Gula, Ukuran, Jenis Sambal"
+              value="${esc(existing ? existing.group : '')}" />
+          </div>
+          <label style="display:inline-flex;align-items:center;gap:6px;font-size:12.5px;font-weight:700;">
+            <input id="mvGroupRequired" type="checkbox" ${!existing || existing.required ? 'checked' : ''} />
+            Wajib dipilih saat transaksi di POS
+          </label>
+
+          <div style="display:flex;gap:6px;flex-wrap:wrap;">
+            <button type="button" class="btn btn-soft btn-sm" onclick="applyMasterVarPreset('GULA')">Preset Level Gula</button>
+            <button type="button" class="btn btn-soft btn-sm" onclick="applyMasterVarPreset('SIZE')">Preset Ukuran</button>
+            <button type="button" class="btn btn-soft btn-sm" onclick="applyMasterVarPreset('SAMBAL')">Preset Sambal</button>
+          </div>
+
+          <div id="mvOptionsContainer" style="max-height:46vh;overflow-y:auto;padding-right:2px;"></div>
+          <button type="button" class="btn btn-soft btn-sm" onclick="addMasterVarOptRow()">+ Tambah Opsi</button>
+        </div>
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+          <button type="button" class="btn btn-soft" onclick="closeModal()">Batal</button>
+          <button type="button" class="btn btn-yellow" onclick="saveMasterVariantGroup('${esc(existing ? existing.id : '')}')">Simpan Grup</button>
+        </div>
+      `);
+
+      renderMasterVarOptRows();
+    }
+
+    function renderMasterVarOptRows() {
+      const box = document.getElementById('mvOptionsContainer');
+      if (!box) return;
       const invList = [...(db.inventory || [])].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
       const invByCode = {};
       invList.forEach(i => { if (i && i.code) invByCode[i.code] = i; });
 
-      box.innerHTML = _editingProductVariants.map((g, gIdx) => `
-        <div class="var-editor-group">
-          <div class="var-editor-head">
-            <input type="text" class="styled-input" style="flex:1 1 140px;padding:7px 10px;font-size:12px;"
-              placeholder="Nama Grup (mis: Level Gula)"
-              value="${esc(g.group || '')}"
-              oninput="_editingProductVariants[${gIdx}].group=this.value" />
-            <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:800;white-space:nowrap;">
-              <input type="checkbox" ${g.required ? 'checked' : ''}
-                onchange="_editingProductVariants[${gIdx}].required=this.checked" />
-              Wajib
-            </label>
-            <button type="button" class="btn btn-danger btn-sm" onclick="removeVariantGroupRow(${gIdx})">Hapus Grup</button>
-          </div>
-
-          ${(g.options || []).map((opt, oIdx) => {
-            const recipeAdds = Array.isArray(opt.recipeAdd) ? opt.recipeAdd : [];
-            return `
-              <div class="var-opt-card">
-                <div class="var-editor-opt">
-                  <input type="text" class="styled-input" style="padding:6px 9px;font-size:12px;"
-                    placeholder="Label opsi (mis: Besar (Lrg))"
-                    value="${esc(opt.label || '')}"
-                    oninput="_editingProductVariants[${gIdx}].options[${oIdx}].label=this.value" />
-                  <input type="number" min="0" class="styled-input" style="padding:6px 9px;font-size:12px;"
-                    placeholder="+Harga (Rp)"
-                    value="${Number(opt.priceAdd) || 0}"
-                    oninput="_editingProductVariants[${gIdx}].options[${oIdx}].priceAdd=Math.max(0,Number(this.value)||0)" />
-                  <button type="button" class="btn btn-soft btn-sm" title="Tambah/Kurangi Bahan Baku" onclick="addVariantOptionRecipeRow(${gIdx}, ${oIdx})">+ Resep</button>
-                  <button type="button" class="btn btn-danger btn-sm" onclick="removeVariantOptionRow(${gIdx}, ${oIdx})">×</button>
-                </div>
-
-                ${recipeAdds.length > 0 ? `
-                  <div class="var-recipe-wrap">
-                    <div style="font-size:10px;font-weight:800;color:var(--text-muted);margin-bottom:4px;">PENYESUAIAN BAHAN BAKU (Gunakan minus - untuk mengurangi, mis: -15)</div>
-                    ${recipeAdds.map((r, rIdx) => {
-                      const matchedInv = invByCode[r.code];
-                      const unitLabel = matchedInv ? matchedInv.unit : '';
-                      return `
-                        <div class="var-recipe-row">
-                          <select class="styled-select" style="padding:5px 7px;font-size:11.5px;"
-                            onchange="onVariantRecipeInvChange(${gIdx}, ${oIdx}, ${rIdx}, this.value)">
-                            <option value="">-- Pilih Bahan --</option>
-                            ${invList.map(inv => `<option value="${esc(inv.code)}" ${r.code === inv.code ? 'selected' : ''}>${esc(inv.name)} (${esc(inv.unit || '-')})</option>`).join('')}
-                          </select>
-                          <input type="number" step="any" class="styled-input" style="padding:5px 7px;font-size:11.5px;"
-                            placeholder="±Qty"
-                            value="${r.qty !== undefined && r.qty !== null ? r.qty : 0}"
-                            oninput="_editingProductVariants[${gIdx}].options[${oIdx}].recipeAdd[${rIdx}].qty=Number(this.value)||0" />
-                          <span style="font-size:10.5px;font-weight:700;color:var(--text-muted);min-width:28px;">${esc(unitLabel)}</span>
-                          <button type="button" class="btn btn-danger btn-sm" style="padding:3px 7px;font-size:11px;" onclick="removeVariantOptionRecipeRow(${gIdx}, ${oIdx}, ${rIdx})">×</button>
-                        </div>
-                      `;
-                    }).join('')}
-                  </div>
-                ` : ''}
+      box.innerHTML = _editingMasterVarOpts.map((opt, oIdx) => {
+        const recipeAdds = Array.isArray(opt.recipeAdd) ? opt.recipeAdd : [];
+        return `
+          <div class="var-opt-card">
+            <div class="var-editor-opt">
+              <input type="text" class="styled-input" style="padding:6px 9px;font-size:12px;"
+                placeholder="Label opsi"
+                value="${esc(opt.label || '')}"
+                oninput="_editingMasterVarOpts[${oIdx}].label=this.value" />
+              <input type="number" min="0" class="styled-input" style="padding:6px 9px;font-size:12px;"
+                placeholder="+Harga (Rp)"
+                value="${Number(opt.priceAdd) || 0}"
+                oninput="_editingMasterVarOpts[${oIdx}].priceAdd=Math.max(0,Number(this.value)||0)" />
+              <button type="button" class="btn btn-soft btn-sm" onclick="addMasterVarOptRecipeRow(${oIdx})">+ Resep</button>
+              <button type="button" class="btn btn-danger btn-sm" onclick="removeMasterVarOptRow(${oIdx})">×</button>
+            </div>
+            ${recipeAdds.length > 0 ? `
+              <div class="var-recipe-wrap">
+                <div style="font-size:10px;font-weight:800;color:var(--text-muted);margin-bottom:4px;">PENYESUAIAN BAHAN BAKU (Gunakan minus - untuk mengurangi)</div>
+                ${recipeAdds.map((r, rIdx) => {
+                  const matchedInv = invByCode[r.code];
+                  return `
+                    <div class="var-recipe-row">
+                      <select class="styled-select" style="padding:5px 7px;font-size:11.5px;"
+                        onchange="onMasterVarRecipeInvChange(${oIdx}, ${rIdx}, this.value)">
+                        <option value="">-- Pilih Bahan --</option>
+                        ${invList.map(inv => `<option value="${esc(inv.code)}" ${r.code === inv.code ? 'selected' : ''}>${esc(inv.name)} (${esc(inv.unit || '-')})</option>`).join('')}
+                      </select>
+                      <input type="number" step="any" class="styled-input" style="padding:5px 7px;font-size:11.5px;"
+                        placeholder="±Qty"
+                        value="${r.qty !== undefined && r.qty !== null ? r.qty : 0}"
+                        oninput="_editingMasterVarOpts[${oIdx}].recipeAdd[${rIdx}].qty=Number(this.value)||0" />
+                      <span style="font-size:10.5px;font-weight:700;color:var(--text-muted);min-width:28px;">${esc(matchedInv ? matchedInv.unit : '')}</span>
+                      <button type="button" class="btn btn-danger btn-sm" style="padding:3px 7px;font-size:11px;" onclick="removeMasterVarOptRecipeRow(${oIdx}, ${rIdx})">×</button>
+                    </div>
+                  `;
+                }).join('')}
               </div>
-            `;
-          }).join('')}
-
-          <button type="button" class="btn btn-soft btn-sm" style="margin-top:4px;" onclick="addVariantOptionRow(${gIdx})">+ Tambah Opsi</button>
-        </div>
-      `).join('');
+            ` : ''}
+          </div>
+        `;
+      }).join('');
     }
 
-    function addVariantGroupRow() {
-      _editingProductVariants.push({
-        group: '',
-        required: true,
-        options: [{ label: '', priceAdd: 0, recipeAdd: [] }]
-      });
-      renderProductVariantEditor();
+    function addMasterVarOptRow() {
+      _editingMasterVarOpts.push({ label: '', priceAdd: 0, recipeAdd: [] });
+      renderMasterVarOptRows();
     }
 
-    function removeVariantGroupRow(gIdx) {
-      _editingProductVariants.splice(gIdx, 1);
-      renderProductVariantEditor();
+    function removeMasterVarOptRow(idx) {
+      _editingMasterVarOpts.splice(idx, 1);
+      renderMasterVarOptRows();
     }
 
-    function addVariantOptionRow(gIdx) {
-      if (!_editingProductVariants[gIdx]) return;
-      if (!Array.isArray(_editingProductVariants[gIdx].options)) {
-        _editingProductVariants[gIdx].options = [];
-      }
-      _editingProductVariants[gIdx].options.push({ label: '', priceAdd: 0, recipeAdd: [] });
-      renderProductVariantEditor();
-    }
-
-    function removeVariantOptionRow(gIdx, oIdx) {
-      if (!_editingProductVariants[gIdx] || !_editingProductVariants[gIdx].options) return;
-      _editingProductVariants[gIdx].options.splice(oIdx, 1);
-      renderProductVariantEditor();
-    }
-
-    function addVariantOptionRecipeRow(gIdx, oIdx) {
-      const opt = _editingProductVariants[gIdx]?.options?.[oIdx];
+    function addMasterVarOptRecipeRow(oIdx) {
+      const opt = _editingMasterVarOpts[oIdx];
       if (!opt) return;
       if (!Array.isArray(opt.recipeAdd)) opt.recipeAdd = [];
       const firstInv = (db.inventory || [])[0];
-      opt.recipeAdd.push({
-        code: firstInv ? firstInv.code : '',
-        name: firstInv ? firstInv.name : '',
-        qty: 0
-      });
-      renderProductVariantEditor();
+      opt.recipeAdd.push({ code: firstInv ? firstInv.code : '', name: firstInv ? firstInv.name : '', qty: 0 });
+      renderMasterVarOptRows();
     }
 
-    function removeVariantOptionRecipeRow(gIdx, oIdx, rIdx) {
-      const opt = _editingProductVariants[gIdx]?.options?.[oIdx];
+    function removeMasterVarOptRecipeRow(oIdx, rIdx) {
+      const opt = _editingMasterVarOpts[oIdx];
       if (!opt || !Array.isArray(opt.recipeAdd)) return;
       opt.recipeAdd.splice(rIdx, 1);
-      renderProductVariantEditor();
+      renderMasterVarOptRows();
     }
 
-    function onVariantRecipeInvChange(gIdx, oIdx, rIdx, code) {
-      const row = _editingProductVariants[gIdx]?.options?.[oIdx]?.recipeAdd?.[rIdx];
+    function onMasterVarRecipeInvChange(oIdx, rIdx, code) {
+      const row = _editingMasterVarOpts[oIdx]?.recipeAdd?.[rIdx];
       if (!row) return;
       const inv = (db.inventory || []).find(i => i.code === code);
       row.code = code;
       row.name = inv ? inv.name : '';
-      renderProductVariantEditor();
+      renderMasterVarOptRows();
     }
 
-    function addVariantPreset(type) {
-      if (type === 'DRINK') {
-        _editingProductVariants.push(
-          {
-            group: 'Level Gula',
-            required: true,
-            options: [
-              { label: 'No Sugar', priceAdd: 0, recipeAdd: [] },
-              { label: 'Less Sugar', priceAdd: 0, recipeAdd: [] },
-              { label: 'Normal', priceAdd: 0, recipeAdd: [] },
-              { label: 'Sweet', priceAdd: 0, recipeAdd: [] }
-            ]
-          },
-          {
-            group: 'Ukuran',
-            required: true,
-            options: [
-              { label: 'Kecil (Reg)', priceAdd: 0, recipeAdd: [] },
-              { label: 'Sedang (Med)', priceAdd: 3000, recipeAdd: [] },
-              { label: 'Besar (Lrg)', priceAdd: 6000, recipeAdd: [] }
-            ]
-          }
-        );
-      } else if (type === 'FOOD') {
-        _editingProductVariants.push({
-          group: 'Jenis Sambal',
-          required: true,
-          options: [
-            { label: 'Tidak Pedas', priceAdd: 0, recipeAdd: [] },
-            { label: 'Sambal Bawang', priceAdd: 0, recipeAdd: [] },
-            { label: 'Sambal Matah', priceAdd: 3000, recipeAdd: [] },
-            { label: 'Chili Oil', priceAdd: 2000, recipeAdd: [] }
-          ]
+    function applyMasterVarPreset(type) {
+      const nameEl = document.getElementById('mvGroupName');
+      if (type === 'GULA') {
+        if (nameEl && !nameEl.value.trim()) nameEl.value = 'Level Gula';
+        _editingMasterVarOpts = [
+          { label: 'No Sugar', priceAdd: 0, recipeAdd: [] },
+          { label: 'Less Sugar', priceAdd: 0, recipeAdd: [] },
+          { label: 'Normal', priceAdd: 0, recipeAdd: [] },
+          { label: 'Sweet', priceAdd: 0, recipeAdd: [] }
+        ];
+      } else if (type === 'SIZE') {
+        if (nameEl && !nameEl.value.trim()) nameEl.value = 'Ukuran';
+        _editingMasterVarOpts = [
+          { label: 'Kecil (Reg)', priceAdd: 0, recipeAdd: [] },
+          { label: 'Sedang (Med)', priceAdd: 3000, recipeAdd: [] },
+          { label: 'Besar (Lrg)', priceAdd: 6000, recipeAdd: [] }
+        ];
+      } else if (type === 'SAMBAL') {
+        if (nameEl && !nameEl.value.trim()) nameEl.value = 'Jenis Sambal';
+        _editingMasterVarOpts = [
+          { label: 'Tidak Pedas', priceAdd: 0, recipeAdd: [] },
+          { label: 'Sambal Bawang', priceAdd: 0, recipeAdd: [] },
+          { label: 'Sambal Matah', priceAdd: 3000, recipeAdd: [] },
+          { label: 'Chili Oil', priceAdd: 2000, recipeAdd: [] }
+        ];
+      }
+      renderMasterVarOptRows();
+    }
+
+    function saveMasterVariantGroup(existingId) {
+      const groupName = (document.getElementById('mvGroupName')?.value || '').trim();
+      const required = Boolean(document.getElementById('mvGroupRequired')?.checked);
+      const cleanedOpts = _editingMasterVarOpts
+        .map(o => {
+          const cleaned = {
+            label: String(o.label || '').trim(),
+            priceAdd: Math.max(0, Number(o.priceAdd) || 0)
+          };
+          const rAdd = (Array.isArray(o.recipeAdd) ? o.recipeAdd : [])
+            .map(r => {
+              const inv = (db.inventory || []).find(i => i.code === r.code);
+              return {
+                code: String(r.code || '').trim(),
+                name: String(r.name || (inv ? inv.name : '')).trim(),
+                qty: Number(r.qty) || 0
+              };
+            })
+            .filter(r => r.code !== '' && r.qty !== 0);
+          if (rAdd.length > 0) cleaned.recipeAdd = rAdd;
+          return cleaned;
+        })
+        .filter(o => o.label !== '');
+
+      if (!groupName) return showToast('Nama grup varian wajib diisi.', true);
+      if (cleanedOpts.length === 0) return showToast('Minimal harus ada 1 opsi varian.', true);
+
+      const master = ensureVariantGroupsArray();
+      if (existingId) {
+        const target = master.find(g => g.id === existingId);
+        if (target) {
+          target.group = groupName;
+          target.required = required;
+          target.options = cleanedOpts;
+        }
+      } else {
+        master.push({
+          id: 'VAR-' + Date.now().toString(36).toUpperCase(),
+          group: groupName,
+          required,
+          options: cleanedOpts
         });
       }
-      renderProductVariantEditor();
+
+      syncAllProductsVariantsCache();
+      saveDB();
+      syncMasterEvent('SYNC_MASTER_SNAPSHOT', { variantGroups: master, products: db.products });
+      closeModal();
+      renderMasterVariantSection();
+      refreshExecProdTableOnly();
+      showToast('Master grup varian berhasil disimpan & disinkronkan ke produk terkait!');
     }
 
-    function getCleanedProductVariants() {
-      return _editingProductVariants
-        .map(g => ({
-          group: String(g.group || '').trim(),
-          required: Boolean(g.required),
-          options: (g.options || [])
-            .map(o => {
-              const cleaned = {
-                label: String(o.label || '').trim(),
-                priceAdd: Math.max(0, Number(o.priceAdd) || 0)
-              };
-              const rAdd = (Array.isArray(o.recipeAdd) ? o.recipeAdd : [])
-                .map(r => {
-                  const inv = (db.inventory || []).find(i => i.code === r.code);
-                  return {
-                    code: String(r.code || '').trim(),
-                    name: String(r.name || (inv ? inv.name : '')).trim(),
-                    qty: Number(r.qty) || 0
-                  };
-                })
-                .filter(r => r.code !== '' && r.qty !== 0);
-              if (rAdd.length > 0) cleaned.recipeAdd = rAdd;
-              return cleaned;
-            })
-            .filter(o => o.label !== '')
-        }))
-        .filter(g => g.group !== '' && g.options.length > 0);
+    function deleteMasterVariantGroup(groupId) {
+      const master = ensureVariantGroupsArray();
+      const target = master.find(g => g.id === groupId);
+      if (!target) return;
+      const linkedCount = getLinkedProductsForVariantGroup(groupId).length;
+      if (!confirm(`Hapus grup varian "${target.group}"? (${linkedCount} produk akan terlepas dari grup ini)`)) return;
+
+      db.variantGroups = master.filter(g => g.id !== groupId);
+      (db.products || []).forEach(p => {
+        if (Array.isArray(p.variantGroupIds)) {
+          p.variantGroupIds = p.variantGroupIds.filter(id => id !== groupId);
+          syncProductVariantsCache(p);
+        }
+      });
+
+      saveDB();
+      syncMasterEvent('SYNC_MASTER_SNAPSHOT', { variantGroups: db.variantGroups, products: db.products });
+      renderMasterVariantSection();
+      refreshExecProdTableOnly();
+      showToast(`Grup varian "${target.group}" dihapus.`);
     }
 
-    // ==================== OPSI A: MODAL KHUSUS KELOLA VARIAN PRODUK ====================
-    function openVariantEditorModal(prodId) {
-      const p = db.products.find(x => x.id === prodId || x.sku === prodId);
-      if (!p) return showToast('Produk tidak ditemukan.', true);
+    // ---------- MODAL HUBUNGKAN GRUP VARIAN -> BANYAK PRODUK ----------
+    function openLinkVariantToProductsModal(groupId) {
+      const g = ensureVariantGroupsArray().find(x => x.id === groupId);
+      if (!g) return;
+      _linkVarGroupId = groupId;
+      _linkVarSelectedProductIds = new Set(getLinkedProductsForVariantGroup(groupId).map(p => p.id));
 
-      const otherWithVariants = db.products.filter(
-        x => x.id !== p.id && x.sku !== p.sku && Array.isArray(x.variants) && x.variants.length > 0
-      );
+      const cats = [...new Set((db.products || []).map(p => String(p.category || '')).filter(Boolean))];
 
       openModal(`
-        <div style="margin-bottom:10px;">
-          <h3 style="margin:0 0 4px;font-size:16px;">Kelola Varian Produk: ${esc(p.name)}</h3>
-          <div style="font-size:11.5px;color:var(--text-muted);">
-            SKU: <code>${esc(p.sku)}</code> • Kategori: <strong>${esc(p.category || '-')}</strong>
-          </div>
+        <h3 style="margin:0 0 8px;font-size:16px;">Hubungkan "${esc(g.group)}" ke Produk</h3>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+          <select id="linkVarCatFilter" class="styled-select" style="width:auto;min-width:150px;" onchange="renderLinkVarProductChecklist()">
+            <option value="ALL">Semua Kategori</option>
+            ${cats.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}
+          </select>
+          <input id="linkVarSearch" type="text" class="styled-input" style="flex:1;min-width:160px;"
+            placeholder="Cari nama produk / SKU..." oninput="renderLinkVarProductChecklist()" />
+          <button type="button" class="btn btn-soft btn-sm" onclick="toggleSelectVisibleLinkVarProducts(true)">Pilih Tampil</button>
+          <button type="button" class="btn btn-soft btn-sm" onclick="toggleSelectVisibleLinkVarProducts(false)">Lepas Tampil</button>
         </div>
 
-        <p style="font-size:12px;color:var(--text-muted);margin:0 0 10px;">
-          Perubahan di sini hanya memperbarui data <strong>Varian / Modifier</strong> (tidak mengubah Harga Jual, HPP, Stok, atau Resep BOM).
-        </p>
+        <div id="linkVarChecklistBox" style="max-height:340px;overflow:auto;border:1px solid var(--border-glass);border-radius:10px;padding:8px;display:grid;gap:6px;"></div>
 
-        ${otherWithVariants.length > 0 ? `
-          <div style="display:flex;gap:6px;align-items:center;margin-bottom:10px;background:#F8FAF9;padding:8px 10px;border-radius:12px;border:1px solid var(--border-glass);">
-            <select id="copyVariantSrcSel" class="styled-select" style="padding:6px 8px;font-size:12px;">
-              <option value="">-- Salin Varian dari Produk Lain --</option>
-              ${otherWithVariants.map(op => `<option value="${esc(op.id)}">${esc(op.name)} (${op.variants.length} grup)</option>`).join('')}
-            </select>
-            <button type="button" class="btn btn-soft btn-sm" onclick="copyVariantFromMenu()">Salin</button>
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-top:14px;">
+          <span id="linkVarSelectedCount" style="font-size:12px;font-weight:700;"></span>
+          <div style="display:flex;gap:8px;">
+            <button type="button" class="btn btn-soft" onclick="closeModal()">Batal</button>
+            <button type="button" class="btn btn-yellow" onclick="saveLinkVariantToProducts()">Simpan Relasi</button>
           </div>
-        ` : ''}
-
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
-          <button type="button" class="btn btn-soft btn-sm" onclick="addVariantPreset('DRINK')">+ Preset Minuman</button>
-          <button type="button" class="btn btn-soft btn-sm" onclick="addVariantPreset('FOOD')">+ Preset Sambal</button>
-          <button type="button" class="btn btn-dark btn-sm" onclick="addVariantGroupRow()">+ Grup Baru</button>
-          <button type="button" class="btn btn-danger btn-sm" onclick="clearAllVariantsInModal()">Kosongkan</button>
-        </div>
-
-        <div id="prodVariantEditorList" style="max-height:52vh;overflow-y:auto;padding-right:2px;margin-bottom:12px;"></div>
-
-        <div style="display:flex;gap:8px;">
-          <button type="button" class="btn btn-soft" style="flex:1;" onclick="closeModal()">Batal</button>
-          <button type="button" class="btn btn-indigo" style="flex:2;" onclick="saveVariantEditor('${esc(p.id)}')">Simpan Varian &amp; Sinkron ke POS</button>
         </div>
       `);
 
-      initProductVariantEditor(p.variants || []);
+      renderLinkVarProductChecklist();
     }
 
-    function copyVariantFromMenu() {
-      const srcId = document.getElementById('copyVariantSrcSel')?.value;
-      if (!srcId) return;
-      const srcProd = db.products.find(x => x.id === srcId || x.sku === srcId);
-      if (!srcProd || !Array.isArray(srcProd.variants)) return;
-      _editingProductVariants = JSON.parse(JSON.stringify(srcProd.variants));
-      renderProductVariantEditor();
-      showToast(`Varian disalin dari ${srcProd.name}`);
+    function getFilteredLinkVarProducts() {
+      const cat = document.getElementById('linkVarCatFilter')?.value || 'ALL';
+      const q = (document.getElementById('linkVarSearch')?.value || '').trim().toLowerCase();
+      return (db.products || []).filter(p => {
+        const okCat = cat === 'ALL' || String(p.category || '') === cat;
+        const okQ = !q || String(p.name || '').toLowerCase().includes(q) || String(p.sku || '').toLowerCase().includes(q);
+        return okCat && okQ;
+      });
     }
 
-    function clearAllVariantsInModal() {
-      if (_editingProductVariants.length === 0) return;
-      if (!confirm('Kosongkan seluruh grup varian untuk produk ini?')) return;
-      _editingProductVariants = [];
-      renderProductVariantEditor();
+    function renderLinkVarProductChecklist() {
+      const box = document.getElementById('linkVarChecklistBox');
+      if (!box) return;
+      const rows = getFilteredLinkVarProducts();
+      box.innerHTML = rows.length === 0
+        ? `<div style="font-size:12px;color:var(--text-muted);padding:12px;text-align:center;">Tidak ada produk yang cocok.</div>`
+        : rows.map(p => `
+          <label style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px;border-radius:8px;background:#F8FAF9;cursor:pointer;">
+            <span style="display:flex;align-items:center;gap:8px;">
+              <input type="checkbox" ${_linkVarSelectedProductIds.has(p.id) ? 'checked' : ''}
+                onchange="if(this.checked)_linkVarSelectedProductIds.add('${esc(p.id)}');else _linkVarSelectedProductIds.delete('${esc(p.id)}');updateLinkVarSelectedCount();" />
+              <span><strong>${esc(p.name)}</strong> <small style="color:var(--text-muted);">(${esc(p.sku)})</small></span>
+            </span>
+            <span class="badge-pill badge-green" style="font-size:10px;">${esc(p.category || '-')}</span>
+          </label>
+        `).join('');
+      updateLinkVarSelectedCount();
     }
 
-    function saveVariantEditor(prodId) {
-      const p = db.products.find(x => x.id === prodId || x.sku === prodId);
+    function updateLinkVarSelectedCount() {
+      const countEl = document.getElementById('linkVarSelectedCount');
+      if (countEl) countEl.textContent = `${_linkVarSelectedProductIds.size} produk terpilih`;
+    }
+
+    function toggleSelectVisibleLinkVarProducts(select) {
+      getFilteredLinkVarProducts().forEach(p => {
+        if (select) _linkVarSelectedProductIds.add(p.id);
+        else _linkVarSelectedProductIds.delete(p.id);
+      });
+      renderLinkVarProductChecklist();
+    }
+
+    function saveLinkVariantToProducts() {
+      if (!_linkVarGroupId) return;
+      (db.products || []).forEach(p => {
+        if (!Array.isArray(p.variantGroupIds)) p.variantGroupIds = [];
+        const has = p.variantGroupIds.includes(_linkVarGroupId);
+        const shouldHave = _linkVarSelectedProductIds.has(p.id);
+        if (shouldHave && !has) p.variantGroupIds.push(_linkVarGroupId);
+        if (!shouldHave && has) p.variantGroupIds = p.variantGroupIds.filter(id => id !== _linkVarGroupId);
+        syncProductVariantsCache(p);
+      });
+
+      saveDB();
+      syncMasterEvent('SYNC_MASTER_SNAPSHOT', { products: db.products });
+      closeModal();
+      renderMasterVariantSection();
+      refreshExecProdTableOnly();
+      showToast(`Relasi varian disimpan (${_linkVarSelectedProductIds.size} produk).`);
+    }
+
+    // ---------- TOMBOL "VARIAN" DI TABEL MASTER PRODUK ----------
+    function openVariantEditorModal(prodId) {
+      const p = (db.products || []).find(x => x.id === prodId || x.sku === prodId);
+      if (!p) return showToast('Produk tidak ditemukan.', true);
+      const master = ensureVariantGroupsArray();
+      const currentIds = new Set(Array.isArray(p.variantGroupIds) ? p.variantGroupIds : []);
+
+      openModal(`
+        <h3 style="margin:0 0 6px;font-size:16px;">Pilih Grup Varian: ${esc(p.name)}</h3>
+        <div style="font-size:12px;color:var(--text-muted);margin-bottom:10px;">
+          Centang grup varian yang ingin disambungkan ke produk ini.
+        </div>
+
+        ${master.length === 0
+          ? `<div style="padding:14px;background:#FFF7ED;border-radius:10px;font-size:12px;">Belum ada Master Grup Varian. Tutup modal ini lalu klik <strong>+ Tambah Grup Varian</strong> di bawah tabel produk (atau <strong>Migrasi Varian Lama</strong>).</div>`
+          : `<div style="display:grid;gap:8px;max-height:320px;overflow:auto;">
+              ${master.map(g => `
+                <label style="display:flex;align-items:flex-start;gap:8px;padding:8px 10px;border:1px solid var(--border-glass);border-radius:10px;cursor:pointer;">
+                  <input type="checkbox" name="prodVarGroupChk" value="${esc(g.id)}" ${currentIds.has(g.id) ? 'checked' : ''} />
+                  <div>
+                    <strong>${esc(g.group)}</strong>
+                    ${g.required ? '<span class="badge-pill badge-yellow" style="margin-left:6px;">Wajib</span>' : ''}
+                    <div style="font-size:11px;color:var(--text-muted);margin-top:2px;">
+                      ${(g.options || []).map(o => `${esc(o.label)}${Number(o.priceAdd) > 0 ? ` (+${formatRp(o.priceAdd)})` : ''}`).join(', ')}
+                    </div>
+                  </div>
+                </label>
+              `).join('')}
+            </div>`
+        }
+
+        <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:16px;">
+          <button type="button" class="btn btn-soft" onclick="closeModal()">Batal</button>
+          <button type="button" class="btn btn-yellow" onclick="saveProductLinkedVariants('${esc(p.id)}')">Simpan Varian Produk</button>
+        </div>
+      `);
+    }
+
+    function saveProductLinkedVariants(prodId) {
+      const p = (db.products || []).find(x => x.id === prodId || x.sku === prodId);
       if (!p) return;
-      p.variants = getCleanedProductVariants();
+      const checkedIds = Array.from(document.querySelectorAll('input[name="prodVarGroupChk"]:checked'))
+        .map(el => el.value);
+
+      p.variantGroupIds = checkedIds;
+      syncProductVariantsCache(p);
       saveDB();
       syncMasterEvent('UPSERT_PRODUCT', p);
       closeModal();
-      renderWorkspace();
-      showToast(`Varian untuk ${p.name} disimpan (${p.variants.length} grup) & disinkronkan ke POS!`);
+      renderMasterVariantSection();
+      refreshExecProdTableOnly();
+      showToast(`Varian untuk "${p.name}" diperbarui (${checkedIds.length} grup) & disinkronkan ke POS!`);
     }
+
 
   </script>
 </body>
