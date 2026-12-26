@@ -473,6 +473,11 @@
     let execInvSearch = '';
     let execInvPage = 1;
     let execInvPageSize = 10;
+    // State Master Produk & Paginasi
+    let execProdCatFilter = 'ALL';
+    let execProdSearch = '';
+    let execProdPage = 1;
+    let execProdPageSize = 20;
     let closingFilterStart = '', closingFilterEnd = '';
     let finSubtab = 'pnl';
     let finPeriod = 'THIS_MONTH';
@@ -1570,53 +1575,137 @@
         <div class="bento-card">
           <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:12px;">
             <div>
-              <h3 style="margin:0;font-size:16px;">Master Produk &amp; Database Resep BOM Terpusat (${db.products.length} Menu)</h3>
+              <h3 id="execProdHeaderTitle" style="margin:0;font-size:16px;">Master Produk &amp; Database Resep BOM Terpusat (${db.products.length} Menu)</h3>
               <div style="font-size:12px;color:var(--text-muted);">Kelola harga, HPP modal otomatis dari resep bahan baku, opsi potongan komisi &amp; beban gaji brand, serta sinkronisasi resep langsung ke POS.</div>
             </div>
             <button class="btn btn-yellow" onclick="openProductEditorModal()">+ Tambah Produk</button>
           </div>
+
+          <!-- Toolbar Filter Kategori, Search & Jumlah Baris -->
+          <div class="toolbar-controls" style="margin-bottom:12px;">
+            <select id="execProdCatSel" class="styled-select" style="width:auto;min-width:155px;"
+              onchange="execProdCatFilter=this.value;execProdPage=1;refreshExecProdTableOnly();">
+              <option value="ALL" ${execProdCatFilter === 'ALL' ? 'selected' : ''}>Semua Kategori</option>
+              ${orderedCategories.filter(c => c !== 'Favorit').map(c => `
+                <option value="${esc(c)}" ${execProdCatFilter === c ? 'selected' : ''}>${esc(c)}</option>
+              `).join('')}
+            </select>
+
+            <input id="execProdSearchInput" type="text" class="styled-input" style="width:220px;"
+              placeholder="Cari nama menu / SKU..."
+              value="${esc(execProdSearch)}"
+              oninput="execProdSearch=this.value;execProdPage=1;refreshExecProdTableOnly();" />
+
+            <select id="execProdPageSizeSel" class="styled-select" style="width:auto;"
+              onchange="execProdPageSize=Number(this.value);execProdPage=1;refreshExecProdTableOnly();">
+              ${[20, 30, 50].map(sz => `<option value="${sz}" ${execProdPageSize === sz ? 'selected' : ''}>${sz} baris</option>`).join('')}
+            </select>
+
+            <button id="execProdResetBtn" class="btn btn-soft btn-sm"
+              style="display:${(execProdCatFilter !== 'ALL' || execProdSearch.trim() !== '') ? 'inline-flex' : 'none'};"
+              onclick="execProdCatFilter='ALL';execProdSearch='';execProdPage=1;renderWorkspace();">
+              Reset Filter
+            </button>
+          </div>
+
           <div class="table-box">
             <table class="compact-table">
               <thead><tr><th>SKU</th><th>Nama Menu</th><th>Kategori</th><th>Brand</th><th>Harga Jual</th><th>HPP / Modal BOM</th><th>Komisi &amp; Gaji</th><th>Komposisi Resep BOM</th><th>Aksi</th></tr></thead>
-              <tbody>
-                ${db.products.map(p => {
-                  const recList = p.recipe || [];
-                  const bomCost = computeRecipeMaterialCost(recList);
-                  const compPreview = recList.map(r => {
-                    const inv = db.inventory.find(x => x.code === r.code);
-                    return `${esc(inv ? inv.name : (r.name || r.code))} (${r.qty} ${esc(inv ? inv.unit : (r.unit || ''))})`;
-                  }).join(', ');
-                  return `
-                  <tr>
-                    <td><code>${esc(p.sku)}</code></td>
-                    <td><strong>${esc(p.name)}</strong> ${p.isFavorite ? '<span class="badge-pill badge-yellow">Fav</span>' : ''}</td>
-                    <td>${esc(p.category)}</td>
-                    <td>${esc(p.brand)}</td>
-                    <td>${formatRp(p.price)}</td>
-                    <td>
-                      <strong>${formatRp(p.cost)}</strong>
-                      ${recList.length > 0 ? `<div style="font-size:10.5px;color:#065F46;">Modal Bahan: ${formatRp(bomCost)}</div>` : ''}
-                    </td>
-                    <td style="font-size:11px;">
-                      Komisi: <strong>${p.includeCommissionShare !== false ? 'Ya' : 'Tidak'}</strong><br/>
-                      Gaji: <strong>${p.includeSalaryShare !== false ? 'Ya' : 'Tidak'}</strong>
-                    </td>
-                    <td style="max-width:240px;">
-                      ${recList.length > 0
-                        ? `<span class="badge-pill badge-green">Lengkap (${recList.length} Bahan)</span><div style="font-size:10.5px;color:var(--text-muted);margin-top:3px;">${compPreview}</div>`
-                        : '<span class="badge-pill badge-pink">Belum Ada Resep</span>'}
-                    </td>
-                    <td style="white-space:nowrap;">
-                      <button class="btn btn-yellow btn-sm" onclick="openProductRecipeOnlyModal('${esc(p.id)}')">Resep</button>
-                      <button class="btn btn-indigo btn-sm" onclick="openVariantEditorModal('${esc(p.id)}')">Varian${Array.isArray(p.variants) && p.variants.length > 0 ? ' (' + p.variants.length + ')' : ''}</button>
-                      <button class="btn btn-soft btn-sm" onclick="openProductEditorModal('${esc(p.id)}')">Edit</button>
-                      <button class="btn btn-danger btn-sm" onclick="deleteProductExec('${esc(p.sku)}')">Hapus</button>
-                    </td>
-                  </tr>
-                `;}).join('')}
-              </tbody>
+              <tbody id="execProdTableBody"></tbody>
             </table>
           </div>
+
+          <div id="execProdPagBar" class="pagination-bar"></div>
+        </div>
+      `;
+
+      refreshExecProdTableOnly();
+    }
+
+    function getFilteredExecProducts() {
+      const q = execProdSearch.trim().toLowerCase();
+      return (db.products || []).filter(p => {
+        const matchCat = execProdCatFilter === 'ALL' || String(p.category || '') === execProdCatFilter;
+        const matchQ = !q
+          || String(p.name || '').toLowerCase().includes(q)
+          || String(p.sku || '').toLowerCase().includes(q);
+        return matchCat && matchQ;
+      });
+    }
+
+    function refreshExecProdTableOnly() {
+      const tbody = document.getElementById('execProdTableBody');
+      const pagBar = document.getElementById('execProdPagBar');
+      const titleEl = document.getElementById('execProdHeaderTitle');
+      const resetBtn = document.getElementById('execProdResetBtn');
+      if (!tbody || !pagBar) {
+        renderWorkspace();
+        return;
+      }
+
+      const totalAll = (db.products || []).length;
+      const filtered = getFilteredExecProducts();
+      const totalPages = Math.max(1, Math.ceil(filtered.length / execProdPageSize));
+      if (execProdPage > totalPages) execProdPage = totalPages;
+      if (execProdPage < 1) execProdPage = 1;
+
+      const startIdx = (execProdPage - 1) * execProdPageSize;
+      const pageRows = filtered.slice(startIdx, startIdx + execProdPageSize);
+
+      if (titleEl) {
+        titleEl.textContent = filtered.length === totalAll
+          ? `Master Produk & Database Resep BOM Terpusat (${totalAll} Menu)`
+          : `Master Produk & Database Resep BOM Terpusat (${filtered.length} dari ${totalAll} Menu)`;
+      }
+      if (resetBtn) {
+        resetBtn.style.display = (execProdCatFilter !== 'ALL' || execProdSearch.trim() !== '') ? 'inline-flex' : 'none';
+      }
+
+      tbody.innerHTML = pageRows.length === 0
+        ? `<tr><td colspan="9" style="text-align:center;padding:20px;color:var(--text-muted);">Tidak ada produk yang cocok dengan filter / pencarian.</td></tr>`
+        : pageRows.map(p => {
+          const recList = p.recipe || [];
+          const bomCost = computeRecipeMaterialCost(recList);
+          const compPreview = recList.map(r => {
+            const inv = db.inventory.find(x => x.code === r.code);
+            return `${esc(inv ? inv.name : (r.name || r.code))} (${r.qty} ${esc(inv ? inv.unit : (r.unit || ''))})`;
+          }).join(', ');
+          return `
+            <tr>
+              <td><code>${esc(p.sku)}</code></td>
+              <td><strong>${esc(p.name)}</strong> ${p.isFavorite ? '<span class="badge-pill badge-yellow">Fav</span>' : ''}</td>
+              <td>${esc(p.category)}</td>
+              <td>${esc(p.brand)}</td>
+              <td>${formatRp(p.price)}</td>
+              <td>
+                <strong>${formatRp(p.cost)}</strong>
+                ${recList.length > 0 ? `<div style="font-size:10.5px;color:#065F46;">Modal Bahan: ${formatRp(bomCost)}</div>` : ''}
+              </td>
+              <td style="font-size:11px;">
+                Komisi: <strong>${p.includeCommissionShare !== false ? 'Ya' : 'Tidak'}</strong><br/>
+                Gaji: <strong>${p.includeSalaryShare !== false ? 'Ya' : 'Tidak'}</strong>
+              </td>
+              <td style="max-width:240px;">
+                ${recList.length > 0
+                  ? `<span class="badge-pill badge-green">Lengkap (${recList.length} Bahan)</span><div style="font-size:10.5px;color:var(--text-muted);margin-top:3px;">${compPreview}</div>`
+                  : '<span class="badge-pill badge-pink">Belum Ada Resep</span>'}
+              </td>
+              <td style="white-space:nowrap;">
+                <button class="btn btn-yellow btn-sm" onclick="openProductRecipeOnlyModal('${esc(p.id)}')">Resep</button>
+                <button class="btn btn-indigo btn-sm" onclick="openVariantEditorModal('${esc(p.id)}')">Varian${Array.isArray(p.variants) && p.variants.length > 0 ? ' (' + p.variants.length + ')' : ''}</button>
+                <button class="btn btn-soft btn-sm" onclick="openProductEditorModal('${esc(p.id)}')">Edit</button>
+                <button class="btn btn-danger btn-sm" onclick="deleteProductExec('${esc(p.sku)}')">Hapus</button>
+              </td>
+            </tr>
+          `;
+        }).join('');
+
+      pagBar.innerHTML = `
+        <span>Menampilkan ${filtered.length === 0 ? 0 : startIdx + 1}–${Math.min(filtered.length, startIdx + execProdPageSize)} dari ${filtered.length} menu</span>
+        <div style="display:flex;gap:6px;align-items:center;">
+          <button class="btn btn-soft btn-sm" ${execProdPage <= 1 ? 'disabled' : ''} onclick="execProdPage--;refreshExecProdTableOnly();">Sebelumnya</button>
+          <span>Hal ${execProdPage} / ${totalPages}</span>
+          <button class="btn btn-soft btn-sm" ${execProdPage >= totalPages ? 'disabled' : ''} onclick="execProdPage++;refreshExecProdTableOnly();">Berikutnya</button>
         </div>
       `;
     }
