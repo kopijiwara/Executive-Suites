@@ -673,7 +673,9 @@
       treasuryWallets: [
         { id: 'WLT-1', name: 'Kas Laci Outlet', accountType: 'Cash Outlet' },
         { id: 'WLT-2', name: 'Rekening Operasional Bank', accountType: 'Bank Account' },
-        { id: 'WLT-4', name: 'Brankas / Modal Utama', accountType: 'Vault / Capital' }
+        { id: 'WLT-3', name: 'Dompet QRIS & Transfer', accountType: 'QRIS / Transfer' },
+        { id: 'WLT-4', name: 'Brankas / Modal Utama', accountType: 'Vault / Capital' },
+        { id: 'WLT-5', name: 'Rekening Online', accountType: 'Online Food' }
       ],
       offlineQueue: []
     };
@@ -1467,44 +1469,8 @@
 
     // ==================== SISTEM VARIASI / MODIFIER MENU ====================
     function getProductVariantGroups(prod) {
-      if (Array.isArray(prod.variants) && prod.variants.length > 0) {
-        return prod.variants;
-      }
-      const txt = `${prod.name || ''} ${prod.category || ''} ${prod.brand || ''}`.toLowerCase();
-      const groups = [];
-      if (txt.includes('kopi') || txt.includes('latte') || txt.includes('tea') || txt.includes('teh') || txt.includes('matcha') || txt.includes('coklat') || txt.includes('chocolate') || txt.includes('americano') || txt.includes('es ')) {
-        groups.push({
-          group: 'Level Gula',
-          required: true,
-          options: [
-            { label: 'No Sugar', priceAdd: 0 },
-            { label: 'Less Sugar', priceAdd: 0 },
-            { label: 'Normal', priceAdd: 0 },
-            { label: 'Sweet', priceAdd: 0 }
-          ]
-        });
-        groups.push({
-          group: 'Ukuran',
-          required: true,
-          options: [
-            { label: 'Kecil (Reg)', priceAdd: 0 },
-            { label: 'Sedang (Med)', priceAdd: 3000 },
-            { label: 'Besar (Lrg)', priceAdd: 6000 }
-          ]
-        });
-      } else if (txt.includes('ayam') || txt.includes('dimsum') || txt.includes('geprek') || txt.includes('mie') || txt.includes('nasi') || txt.includes('paket')) {
-        groups.push({
-          group: 'Jenis Sambal',
-          required: true,
-          options: [
-            { label: 'Tidak Pedas', priceAdd: 0 },
-            { label: 'Sambal Bawang', priceAdd: 0 },
-            { label: 'Sambal Matah', priceAdd: 3000 },
-            { label: 'Chili Oil', priceAdd: 2000 }
-          ]
-        });
-      }
-      return groups;
+      if (!prod || !Array.isArray(prod.variants)) return [];
+      return prod.variants.filter(g => g && g.group && Array.isArray(g.options) && g.options.length > 0);
     }
 
     let _pendingVariantProduct = null;
@@ -2021,7 +1987,7 @@
 
       const baseCustomerName = posTableCustomer || 'Meja';
       const remainingPreview = posCart.filter(c => {
-        const sp = splitItems.find(s => s.id === c.id);
+        const sp = splitItems.find(s => (s.cartKey || s.id) === (c.cartKey || c.id));
         return (c.qty - (sp ? sp.qty : 0)) > 0;
       });
       const closedOrderId = (remainingPreview.length === 0 && activeOpenOrderId) ? activeOpenOrderId : '';
@@ -2040,7 +2006,7 @@
       );
 
       splitItems.forEach(sp => {
-        const target = posCart.find(c => c.id === sp.id);
+        const target = posCart.find(c => (c.cartKey || c.id) === (sp.cartKey || sp.id));
         if (target) {
           target.qty -= sp.qty;
           if (target.savedQty) target.savedQty = Math.max(0, target.savedQty - sp.qty);
@@ -2192,13 +2158,16 @@
 
     function resolveWalletByPaymentMethod(paymentMethod) {
       const pm = String(paymentMethod || '').trim().toLowerCase();
+      if (pm.includes('gofood') || pm.includes('grabfood') || pm.includes('shopeefood') || pm.includes('online')) {
+        return 'Rekening Online';
+      }
       if (
         pm.includes('qris') || pm.includes('transfer') || pm.includes('debit') ||
-        pm.includes('bank') || pm.includes('edc') || pm.includes('gofood') ||
-        pm.includes('grab') || pm.includes('shopee') || pm.includes('online') ||
+        pm.includes('bank') || pm.includes('edc') || pm.includes('shopeepay') ||
+        pm.includes('gopay') || pm.includes('ovo') || pm.includes('dana') ||
         pm.includes('ewallet') || pm.includes('non-tunai') || pm.includes('nontunai')
       ) {
-        return 'Rekening Operasional Bank';
+        return 'Dompet QRIS & Transfer';
       }
       return 'Kas Laci Outlet';
     }
