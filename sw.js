@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kopi-jiwara-ecosystem-v30'; // Naikkan angka versi setiap rilis baru
+const CACHE_NAME = 'kopi-jiwara-ecosystem-v31'; // Naikkan angka versi setiap rilis baru
 const PRECACHE_ASSETS = [
   './',
   './index.html',
