@@ -264,6 +264,29 @@
       .numpad-btn { padding: 11px 0; font-size: 16px; }
       .topbar { padding: 8px 10px 6px; }
     }
+        /* ==================== EDITOR VARIAN PRODUK (SYNC KE POS) ==================== */
+    .var-editor-group {
+      background: #F8FAF9;
+      border: 1px solid rgba(11, 46, 35, 0.14);
+      border-radius: 14px;
+      padding: 10px 12px;
+      margin-bottom: 10px;
+    }
+    .var-editor-head {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-bottom: 8px;
+    }
+    .var-editor-opt {
+      display: grid;
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto;
+      gap: 6px;
+      align-items: center;
+      margin-bottom: 6px;
+    }
+
   </style>
   <script>
     (function () {
@@ -1821,8 +1844,24 @@
           <label><input id="epActive" type="checkbox" ${!p || p.active !== false ? 'checked' : ''} /> Menu Aktif</label>
         </div>
 
+                <div style="margin-top:12px;margin-bottom:12px;border-top:1px dashed rgba(11,46,35,0.18);padding-top:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+            <div>
+              <label class="field-label" style="margin:0;">Varian / Modifier Produk (Sync ke POS)</label>
+              <div style="font-size:11px;color:var(--text-muted);">Atur Level Gula, Ukuran, Sambal, dan tambahan harga.</div>
+            </div>
+            <div style="display:flex;gap:5px;flex-wrap:wrap;">
+              <button type="button" class="btn btn-soft btn-sm" onclick="addVariantPreset('DRINK')">+ Preset Minuman</button>
+              <button type="button" class="btn btn-soft btn-sm" onclick="addVariantPreset('FOOD')">+ Preset Sambal</button>
+              <button type="button" class="btn btn-dark btn-sm" onclick="addVariantGroupRow()">+ Grup Baru</button>
+            </div>
+          </div>
+          <div id="prodVariantEditorList"></div>
+        </div>
+
         <button class="btn btn-yellow" style="width:100%;" onclick="saveProductEditor('${p ? esc(p.id) : ''}')">Simpan Produk &amp; Sinkronkan</button>
       `);
+      initProductVariantEditor(p ? p.variants : []);
     }
     function renderRecipeBomRows() {
       const box = document.getElementById('recipeBomContainer');
@@ -1884,7 +1923,8 @@
         active: document.getElementById('epActive').checked,
         includeCommissionShare: document.getElementById('epCommShare').checked,
         includeSalaryShare: document.getElementById('epSalShare').checked,
-        recipe: window._tempRecipeRows || []
+        recipe: window._tempRecipeRows || [],
+        variants: getCleanedProductVariants()
       };
       const idx = db.products.findIndex(x => x.id === existingId || x.sku === sku);
       if (idx !== -1) db.products[idx] = obj;
@@ -4332,6 +4372,140 @@
     if (db.settings.webhookUrl && navigator.onLine) {
       processExecSyncQueueSerial().then(() => pullFromCloudMaster(false));
     }
+        // ==================== STATE & FUNGSI EDITOR VARIAN PRODUK ====================
+    let _editingProductVariants = [];
+
+    function initProductVariantEditor(existingVariants) {
+      _editingProductVariants = Array.isArray(existingVariants)
+        ? JSON.parse(JSON.stringify(existingVariants))
+        : [];
+      renderProductVariantEditor();
+    }
+
+    function renderProductVariantEditor() {
+      const box = document.getElementById('prodVariantEditorList');
+      if (!box) return;
+      if (_editingProductVariants.length === 0) {
+        box.innerHTML = `<div style="font-size:11.5px;color:var(--text-muted);padding:8px 0;">Belum ada varian khusus. (POS akan memakai fallback otomatis berdasarkan nama/kategori produk).</div>`;
+        return;
+      }
+
+      box.innerHTML = _editingProductVariants.map((g, gIdx) => `
+        <div class="var-editor-group">
+          <div class="var-editor-head">
+            <input type="text" class="styled-input" style="flex:1 1 140px;padding:7px 10px;font-size:12px;"
+              placeholder="Nama Grup (mis: Level Gula)"
+              value="${esc(g.group || '')}"
+              oninput="_editingProductVariants[${gIdx}].group=this.value" />
+            <label style="display:inline-flex;align-items:center;gap:4px;font-size:11.5px;font-weight:800;white-space:nowrap;">
+              <input type="checkbox" ${g.required ? 'checked' : ''}
+                onchange="_editingProductVariants[${gIdx}].required=this.checked" />
+              Wajib
+            </label>
+            <button type="button" class="btn btn-danger btn-sm" onclick="removeVariantGroupRow(${gIdx})">Hapus Grup</button>
+          </div>
+
+          ${(g.options || []).map((opt, oIdx) => `
+            <div class="var-editor-opt">
+              <input type="text" class="styled-input" style="padding:6px 9px;font-size:12px;"
+                placeholder="Label opsi (mis: Besar (Lrg))"
+                value="${esc(opt.label || '')}"
+                oninput="_editingProductVariants[${gIdx}].options[${oIdx}].label=this.value" />
+              <input type="number" min="0" class="styled-input" style="padding:6px 9px;font-size:12px;"
+                placeholder="+Harga (Rp)"
+                value="${Number(opt.priceAdd) || 0}"
+                oninput="_editingProductVariants[${gIdx}].options[${oIdx}].priceAdd=Math.max(0,Number(this.value)||0)" />
+              <button type="button" class="btn btn-danger btn-sm" onclick="removeVariantOptionRow(${gIdx}, ${oIdx})">×</button>
+            </div>
+          `).join('')}
+
+          <button type="button" class="btn btn-soft btn-sm" style="margin-top:4px;" onclick="addVariantOptionRow(${gIdx})">+ Tambah Opsi</button>
+        </div>
+      `).join('');
+    }
+
+    function addVariantGroupRow() {
+      _editingProductVariants.push({
+        group: '',
+        required: true,
+        options: [{ label: '', priceAdd: 0 }]
+      });
+      renderProductVariantEditor();
+    }
+
+    function removeVariantGroupRow(gIdx) {
+      _editingProductVariants.splice(gIdx, 1);
+      renderProductVariantEditor();
+    }
+
+    function addVariantOptionRow(gIdx) {
+      if (!_editingProductVariants[gIdx]) return;
+      if (!Array.isArray(_editingProductVariants[gIdx].options)) {
+        _editingProductVariants[gIdx].options = [];
+      }
+      _editingProductVariants[gIdx].options.push({ label: '', priceAdd: 0 });
+      renderProductVariantEditor();
+    }
+
+    function removeVariantOptionRow(gIdx, oIdx) {
+      if (!_editingProductVariants[gIdx] || !_editingProductVariants[gIdx].options) return;
+      _editingProductVariants[gIdx].options.splice(oIdx, 1);
+      renderProductVariantEditor();
+    }
+
+    function addVariantPreset(type) {
+      if (type === 'DRINK') {
+        _editingProductVariants.push(
+          {
+            group: 'Level Gula',
+            required: true,
+            options: [
+              { label: 'No Sugar', priceAdd: 0 },
+              { label: 'Less Sugar', priceAdd: 0 },
+              { label: 'Normal', priceAdd: 0 },
+              { label: 'Sweet', priceAdd: 0 }
+            ]
+          },
+          {
+            group: 'Ukuran',
+            required: true,
+            options: [
+              { label: 'Kecil (Reg)', priceAdd: 0 },
+              { label: 'Sedang (Med)', priceAdd: 3000 },
+              { label: 'Besar (Lrg)', priceAdd: 6000 }
+            ]
+          }
+        );
+      } else if (type === 'FOOD') {
+        _editingProductVariants.push({
+          group: 'Jenis Sambal',
+          required: true,
+          options: [
+            { label: 'Tidak Pedas', priceAdd: 0 },
+            { label: 'Sambal Bawang', priceAdd: 0 },
+            { label: 'Sambal Matah', priceAdd: 3000 },
+            { label: 'Chili Oil', priceAdd: 2000 }
+          ]
+        });
+      }
+      renderProductVariantEditor();
+    }
+
+    function getCleanedProductVariants() {
+      return _editingProductVariants
+        .map(g => ({
+          group: String(g.group || '').trim(),
+          required: Boolean(g.required),
+          options: (g.options || [])
+            .map(o => ({
+              label: String(o.label || '').trim(),
+              priceAdd: Math.max(0, Number(o.priceAdd) || 0)
+            }))
+            .filter(o => o.label !== '')
+        }))
+        .filter(g => g.group !== '' && g.options.length > 0);
+    }
+
   </script>
 </body>
 </html>
