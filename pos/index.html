@@ -1584,7 +1584,8 @@
           selected.push({
             group: g.group,
             label: g.options[oIdx].label,
-            priceAdd: Number(g.options[oIdx].priceAdd) || 0
+            priceAdd: Number(g.options[oIdx].priceAdd) || 0,
+            recipeAdd: Array.isArray(g.options[oIdx].recipeAdd) ? g.options[oIdx].recipeAdd : []
           });
         }
       }
@@ -1595,12 +1596,37 @@
       commitProductToCart(p, selected, note);
     }
 
+    function buildMergedItemRecipe(baseRecipe, selectedVariants = []) {
+      const map = {};
+      const addEntry = (r) => {
+        if (!r) return;
+        const code = String(r.code || '').trim();
+        const name = String(r.name || '').trim();
+        const key = code || name.toLowerCase();
+        if (!key) return;
+        const qty = Number(r.qty) || 0;
+        if (qty === 0) return;
+        if (!map[key]) {
+          map[key] = { code, name, unit: String(r.unit || '').trim(), qty: 0 };
+        }
+        map[key].qty = Number((map[key].qty + qty).toFixed(3));
+        if (!map[key].name && name) map[key].name = name;
+        if (!map[key].unit && r.unit) map[key].unit = String(r.unit).trim();
+      };
+      (Array.isArray(baseRecipe) ? baseRecipe : []).forEach(addEntry);
+      (Array.isArray(selectedVariants) ? selectedVariants : []).forEach(v => {
+        (Array.isArray(v && v.recipeAdd) ? v.recipeAdd : []).forEach(addEntry);
+      });
+      return Object.values(map).filter(item => item.qty > 0);
+    }
+
     function commitProductToCart(p, selectedVariants = [], itemNote = '') {
       const extraPrice = selectedVariants.reduce((s, v) => s + (Number(v.priceAdd) || 0), 0);
       const finalPrice = (Number(p.price) || 0) + extraPrice;
       const varLabel = selectedVariants.map(v => `${v.group}: ${v.label}`).join(', ');
       const fullNote = [varLabel, itemNote].filter(Boolean).join(' | ');
       const cartKey = `${p.id}__${selectedVariants.map(v => v.label).join('|')}__${itemNote}`;
+      const mergedRecipe = buildMergedItemRecipe(p.recipe, selectedVariants);
 
       const existing = posCart.find(c => (c.cartKey || c.id) === cartKey);
       const totalQtySameProduct = posCart.filter(c => c.id === p.id).reduce((s, x) => s + x.qty, 0) + 1;
@@ -1628,6 +1654,7 @@
           price: finalPrice,
           basePrice: p.price,
           cost: p.cost || 0,
+          recipe: mergedRecipe,
           qty: 1,
           isSavedOpenItem: false,
           savedQty: 0
