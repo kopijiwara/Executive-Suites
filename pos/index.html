@@ -492,6 +492,53 @@
         grid-template-columns: minmax(0, 1fr);
       }
     }
+    /* ==================== VARIASI / MODIFIER MENU ==================== */
+    .variant-group-box {
+      margin-bottom: 12px;
+      background: #F8FAF9;
+      border: 1px solid var(--border-glass);
+      border-radius: 14px;
+      padding: 10px 12px;
+    }
+    .variant-group-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 11.5px;
+      font-weight: 800;
+      text-transform: uppercase;
+      color: var(--green-deep);
+      margin-bottom: 8px;
+    }
+    .variant-pills-wrap {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    .variant-pill {
+      border: 1.5px solid var(--border-glass);
+      background: #fff;
+      color: var(--text-main);
+      border-radius: 10px;
+      padding: 8px 11px;
+      font-family: inherit;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+      transition: all 0.12s ease;
+    }
+    .variant-pill.active {
+      background: var(--green-deep);
+      color: var(--yellow);
+      border-color: var(--green-deep);
+    }
+    .cart-variant-sub {
+      font-size: 10.5px;
+      color: var(--green-mid);
+      font-weight: 700;
+      margin-top: 2px;
+      line-height: 1.3;
+    }
   </style>
 </head>
 <body>
@@ -1366,6 +1413,7 @@
                         ${esc(it.name)}
                         ${it.isSavedOpenItem ? `<span class="badge-pill badge-yellow" style="font-size:9px;padding:1px 5px;">Tersimpan (${it.savedQty})</span>` : ''}
                       </div>
+                      ${it.variantText ? `<div class="cart-variant-sub">${esc(it.variantText)}</div>` : ''}
                       <div style="font-size:11px;color:var(--text-muted);">${formatRp(it.price)} x ${it.qty} = <strong>${formatRp(it.price * it.qty)}</strong></div>
                     </div>
                     <div class="qty-ctrl">
@@ -1417,26 +1465,206 @@
       showToast('Shift kasir dibuka!');
     }
 
+    // ==================== SISTEM VARIASI / MODIFIER MENU ====================
+    function getProductVariantGroups(prod) {
+      if (Array.isArray(prod.variants) && prod.variants.length > 0) {
+        return prod.variants;
+      }
+      const txt = `${prod.name || ''} ${prod.category || ''} ${prod.brand || ''}`.toLowerCase();
+      const groups = [];
+      if (txt.includes('kopi') || txt.includes('latte') || txt.includes('tea') || txt.includes('teh') || txt.includes('matcha') || txt.includes('coklat') || txt.includes('chocolate') || txt.includes('americano') || txt.includes('es ')) {
+        groups.push({
+          group: 'Level Gula',
+          required: true,
+          options: [
+            { label: 'No Sugar', priceAdd: 0 },
+            { label: 'Less Sugar', priceAdd: 0 },
+            { label: 'Normal', priceAdd: 0 },
+            { label: 'Sweet', priceAdd: 0 }
+          ]
+        });
+        groups.push({
+          group: 'Ukuran',
+          required: true,
+          options: [
+            { label: 'Kecil (Reg)', priceAdd: 0 },
+            { label: 'Sedang (Med)', priceAdd: 3000 },
+            { label: 'Besar (Lrg)', priceAdd: 6000 }
+          ]
+        });
+      } else if (txt.includes('ayam') || txt.includes('dimsum') || txt.includes('geprek') || txt.includes('mie') || txt.includes('nasi') || txt.includes('paket')) {
+        groups.push({
+          group: 'Jenis Sambal',
+          required: true,
+          options: [
+            { label: 'Tidak Pedas', priceAdd: 0 },
+            { label: 'Sambal Bawang', priceAdd: 0 },
+            { label: 'Sambal Matah', priceAdd: 3000 },
+            { label: 'Chili Oil', priceAdd: 2000 }
+          ]
+        });
+      }
+      return groups;
+    }
+
+    let _pendingVariantProduct = null;
+    let _pendingVariantSelection = {};
+
     function addProductToCart(prodId) {
       const p = db.products.find(x => x.id === prodId);
       if (!p) return;
-      const existing = posCart.find(c => c.id === p.id);
-      const nextQty = (existing ? existing.qty : 0) + 1;
+      const groups = getProductVariantGroups(p);
+      if (!groups || groups.length === 0) {
+        commitProductToCart(p, [], '');
+        return;
+      }
+      _pendingVariantProduct = p;
+      _pendingVariantSelection = {};
+      groups.forEach((g, gIdx) => {
+        if (g.required && Array.isArray(g.options) && g.options.length > 0) {
+          _pendingVariantSelection[gIdx] = 0;
+        }
+      });
+      renderVariantPickerModal(p, groups);
+    }
+
+    function renderVariantPickerModal(p, groups) {
+      openModal(`
+        <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;margin-bottom:10px;">
+          <div>
+            <span class="menu-brand-tag">${esc(p.brand || 'Kopi Jiwara')}</span>
+            <h3 style="margin:4px 0 2px;font-size:17px;">${esc(p.name)}</h3>
+            <div style="font-size:12px;color:var(--text-muted);">Harga dasar: <strong>${formatRp(p.price)}</strong></div>
+          </div>
+          <button type="button" class="btn btn-soft btn-sm" onclick="closeModal()">Batal</button>
+        </div>
+
+        <div id="variantGroupsContainer">
+          ${groups.map((g, gIdx) => `
+            <div class="variant-group-box">
+              <div class="variant-group-title">
+                <span>${esc(g.group)}</span>
+                <span class="badge-pill ${g.required ? 'badge-yellow' : 'badge-green'}" style="font-size:9.5px;">${g.required ? 'Wajib' : 'Opsional'}</span>
+              </div>
+              <div class="variant-pills-wrap">
+                ${(g.options || []).map((opt, oIdx) => {
+                  const isAct = _pendingVariantSelection[gIdx] === oIdx;
+                  const addTxt = Number(opt.priceAdd) > 0 ? ` (+${formatRp(opt.priceAdd)})` : '';
+                  return `<button type="button" id="varPill_${gIdx}_${oIdx}" class="variant-pill ${isAct ? 'active' : ''}" onclick="selectVariantOption(${gIdx}, ${oIdx})">${esc(opt.label)}${addTxt}</button>`;
+                }).join('')}
+              </div>
+            </div>
+          `).join('')}
+        </div>
+
+        <div style="margin-bottom:12px;">
+          <label class="field-label">Catatan Tambahan (Opsional)</label>
+          <input id="variantCustomNoteInput" type="text" class="styled-input" placeholder="Contoh: Es dipisah, tanpa daun bawang..." />
+        </div>
+
+        <div style="display:flex;justify-content:space-between;align-items:center;background:var(--green-soft);border-radius:14px;padding:10px 14px;margin-bottom:12px;">
+          <span style="font-size:12px;font-weight:800;">Harga Satuan:</span>
+          <strong id="variantPreviewPrice" style="font-size:17px;color:var(--green-deep);">${formatRp(p.price)}</strong>
+        </div>
+
+        <button type="button" class="btn btn-yellow" style="width:100%;padding:13px;font-size:14px;" onclick="confirmAddVariantToCart()">+ Tambah ke Pesanan</button>
+      `);
+      updateVariantPreviewPrice();
+    }
+
+    function selectVariantOption(gIdx, oIdx) {
+      if (!_pendingVariantProduct) return;
+      const groups = getProductVariantGroups(_pendingVariantProduct);
+      const g = groups[gIdx];
+      if (!g) return;
+      if (!g.required && _pendingVariantSelection[gIdx] === oIdx) {
+        delete _pendingVariantSelection[gIdx];
+      } else {
+        _pendingVariantSelection[gIdx] = oIdx;
+      }
+      (g.options || []).forEach((_, idx) => {
+        const btn = document.getElementById(`varPill_${gIdx}_${idx}`);
+        if (btn) btn.classList.toggle('active', _pendingVariantSelection[gIdx] === idx);
+      });
+      updateVariantPreviewPrice();
+    }
+
+    function updateVariantPreviewPrice() {
+      if (!_pendingVariantProduct) return;
+      const groups = getProductVariantGroups(_pendingVariantProduct);
+      let extra = 0;
+      groups.forEach((g, gIdx) => {
+        const oIdx = _pendingVariantSelection[gIdx];
+        if (oIdx !== undefined && g.options && g.options[oIdx]) {
+          extra += Number(g.options[oIdx].priceAdd) || 0;
+        }
+      });
+      const el = document.getElementById('variantPreviewPrice');
+      if (el) el.textContent = formatRp((Number(_pendingVariantProduct.price) || 0) + extra);
+    }
+
+    function confirmAddVariantToCart() {
+      if (!_pendingVariantProduct) return;
+      const p = _pendingVariantProduct;
+      const groups = getProductVariantGroups(p);
+      const selected = [];
+      for (let gIdx = 0; gIdx < groups.length; gIdx++) {
+        const g = groups[gIdx];
+        const oIdx = _pendingVariantSelection[gIdx];
+        if (g.required && oIdx === undefined) {
+          return showToast(`Pilih "${g.group}" terlebih dahulu!`, true);
+        }
+        if (oIdx !== undefined && g.options && g.options[oIdx]) {
+          selected.push({
+            group: g.group,
+            label: g.options[oIdx].label,
+            priceAdd: Number(g.options[oIdx].priceAdd) || 0
+          });
+        }
+      }
+      const note = (document.getElementById('variantCustomNoteInput')?.value || '').trim();
+      closeModal();
+      _pendingVariantProduct = null;
+      _pendingVariantSelection = {};
+      commitProductToCart(p, selected, note);
+    }
+
+    function commitProductToCart(p, selectedVariants = [], itemNote = '') {
+      const extraPrice = selectedVariants.reduce((s, v) => s + (Number(v.priceAdd) || 0), 0);
+      const finalPrice = (Number(p.price) || 0) + extraPrice;
+      const varLabel = selectedVariants.map(v => `${v.group}: ${v.label}`).join(', ');
+      const fullNote = [varLabel, itemNote].filter(Boolean).join(' | ');
+      const cartKey = `${p.id}__${selectedVariants.map(v => v.label).join('|')}__${itemNote}`;
+
+      const existing = posCart.find(c => (c.cartKey || c.id) === cartKey);
+      const totalQtySameProduct = posCart.filter(c => c.id === p.id).reduce((s, x) => s + x.qty, 0) + 1;
       const availStock = Number(p.stock) || 0;
       if (availStock <= 0) {
         showToast(`Perhatian: Stok "${p.name}" tercatat 0 (Made-to-Order)`, true);
-      } else if (nextQty > availStock) {
-        showToast(`Perhatian: Qty "${p.name}" (${nextQty}) melebihi stok tercatat (${availStock})`, true);
+      } else if (totalQtySameProduct > availStock) {
+        showToast(`Perhatian: Qty "${p.name}" (${totalQtySameProduct}) melebihi stok tercatat (${availStock})`, true);
       }
+
       if (existing) {
-        existing.qty = nextQty;
+        existing.qty += 1;
       } else {
         posCart.push({
-          id: p.id, sku: p.sku, name: p.name, brand: p.brand || 'Kopi Jiwara',
+          id: p.id,
+          cartKey,
+          sku: p.sku,
+          name: p.name,
+          variantText: fullNote,
+          selectedVariants,
+          itemNote,
+          brand: p.brand || 'Kopi Jiwara',
           includeCommissionShare: p.includeCommissionShare !== false,
           includeSalaryShare: p.includeSalaryShare !== false,
-          price: p.price, cost: p.cost || 0, qty: 1,
-          isSavedOpenItem: false, savedQty: 0
+          price: finalPrice,
+          basePrice: p.price,
+          cost: p.cost || 0,
+          qty: 1,
+          isSavedOpenItem: false,
+          savedQty: 0
         });
       }
       renderWorkspace();
@@ -1675,6 +1903,7 @@
             <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 2px;border-bottom:1px solid #F1F5F3;">
               <div style="min-width:0;flex:1;">
                 <div style="font-size:13px;font-weight:800;">${esc(it.name)}</div>
+                ${it.variantText ? `<div class="cart-variant-sub">${esc(it.variantText)}</div>` : ''}
                 <div style="font-size:11px;color:var(--text-muted);">${formatRp(it.price)} • Tersedia: <strong>${it.qty}</strong></div>
               </div>
               <div class="qty-ctrl">
@@ -2278,7 +2507,7 @@
                 ? `<tr><td colspan="4" style="text-align:center;color:var(--text-muted);">Rincian item tidak tersedia.</td></tr>`
                 : (t.items || []).map(it => `
                   <tr>
-                    <td><strong>${esc(it.name)}</strong><div style="font-size:10px;color:var(--text-muted);">${esc(it.brand || '')}</div></td>
+                    <td><strong>${esc(it.name)}</strong>${it.variantText ? `<div class="cart-variant-sub">${esc(it.variantText)}</div>` : ''}<div style="font-size:10px;color:var(--text-muted);">${esc(it.brand || '')}</div></td>
                     <td>${it.qty}x</td>
                     <td style="white-space:nowrap;">${formatRp(it.price)}</td>
                     <td style="white-space:nowrap;"><strong>${formatRp(it.price * it.qty)}</strong></td>
@@ -3943,6 +4172,7 @@
       ];
       (trx.items || []).forEach(it => {
         lines.push(`${it.name}`);
+        if (it.variantText) lines.push(`  [${it.variantText}]`);
         lines.push(`  ${it.qty} x ${it.price.toLocaleString('id-ID')} = ${(it.qty * it.price).toLocaleString('id-ID')}`);
       });
       lines.push('--------------------------------');
@@ -4005,7 +4235,10 @@
     function sendReceiptWhatsApp(trxId) {
       const trx = db.transactions.find(t => t.id === trxId);
       if (!trx) return;
-      const itemLines = (trx.items || []).map(it => `• ${it.name} (${it.qty}x) = ${formatRp(it.qty * it.price)}`).join('\n');
+      const itemLines = (trx.items || []).map(it => {
+        const vTxt = it.variantText ? `\n  _${it.variantText}_` : '';
+        return `• ${it.name} (${it.qty}x) = ${formatRp(it.qty * it.price)}${vTxt}`;
+      }).join('\n');
       const msg = [
         `*STRUK DIGITAL — ${db.settings.outletName}*`,
         `No. Nota: ${trx.id}`,
