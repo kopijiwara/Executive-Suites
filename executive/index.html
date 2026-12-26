@@ -61,6 +61,7 @@
     .btn-pink { background: var(--pink); color: #fff; }
     .btn-soft { background: var(--green-soft); color: var(--green-deep); }
     .btn-danger { background: #FEE2E2; color: #B91C1C; }
+    .btn-indigo { background: #EDE9FE; color: #5B21B6; }
 
     .field-label {
       display: block; font-size: 11px; font-weight: 800;
@@ -1607,6 +1608,7 @@
                     </td>
                     <td style="white-space:nowrap;">
                       <button class="btn btn-yellow btn-sm" onclick="openProductRecipeOnlyModal('${esc(p.id)}')">Resep</button>
+                      <button class="btn btn-indigo btn-sm" onclick="openVariantEditorModal('${esc(p.id)}')">Varian${Array.isArray(p.variants) && p.variants.length > 0 ? ' (' + p.variants.length + ')' : ''}</button>
                       <button class="btn btn-soft btn-sm" onclick="openProductEditorModal('${esc(p.id)}')">Edit</button>
                       <button class="btn btn-danger btn-sm" onclick="deleteProductExec('${esc(p.sku)}')">Hapus</button>
                     </td>
@@ -1845,24 +1847,17 @@
           <label><input id="epActive" type="checkbox" ${!p || p.active !== false ? 'checked' : ''} /> Menu Aktif</label>
         </div>
 
-                <div style="margin-top:12px;margin-bottom:12px;border-top:1px dashed rgba(11,46,35,0.18);padding-top:10px;">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-            <div>
-              <label class="field-label" style="margin:0;">Varian / Modifier Produk (Sync ke POS)</label>
-              <div style="font-size:11px;color:var(--text-muted);">Atur Level Gula, Ukuran, Sambal, dan tambahan harga.</div>
-            </div>
-            <div style="display:flex;gap:5px;flex-wrap:wrap;">
-              <button type="button" class="btn btn-soft btn-sm" onclick="addVariantPreset('DRINK')">+ Preset Minuman</button>
-              <button type="button" class="btn btn-soft btn-sm" onclick="addVariantPreset('FOOD')">+ Preset Sambal</button>
-              <button type="button" class="btn btn-dark btn-sm" onclick="addVariantGroupRow()">+ Grup Baru</button>
-            </div>
+        <div style="background:#F5F3FF;border:1px solid #DDD6FE;border-radius:12px;padding:9px 12px;margin-bottom:12px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+          <div style="font-size:12px;color:#4C1D95;">
+            ${p && Array.isArray(p.variants) && p.variants.length > 0
+              ? `<strong>Varian aktif: ${p.variants.length} grup</strong> (${esc(p.variants.map(v => v.group).join(', '))})`
+              : (p ? `Belum ada varian khusus (1-klik masuk keranjang POS)` : `Simpan produk terlebih dahulu untuk mengatur varian lewat tombol <strong>Varian</strong> di tabel.`)}
           </div>
-          <div id="prodVariantEditorList"></div>
+          ${p ? `<button type="button" class="btn btn-indigo btn-sm" onclick="openVariantEditorModal('${esc(p.id)}')">Atur Varian &rarr;</button>` : ''}
         </div>
 
         <button class="btn btn-yellow" style="width:100%;" onclick="saveProductEditor('${p ? esc(p.id) : ''}')">Simpan Produk &amp; Sinkronkan</button>
       `);
-      initProductVariantEditor(p ? p.variants : []);
     }
     function renderRecipeBomRows() {
       const box = document.getElementById('recipeBomContainer');
@@ -1912,6 +1907,7 @@
       const sku = document.getElementById('epSku').value.trim();
       const name = document.getElementById('epName').value.trim();
       if (!sku || !name) return showToast('SKU dan Nama Menu wajib diisi!', true);
+      const existingProd = db.products.find(x => x.id === existingId || x.sku === sku);
       const obj = {
         id: existingId || sku,
         sku, name,
@@ -1925,7 +1921,7 @@
         includeCommissionShare: document.getElementById('epCommShare').checked,
         includeSalaryShare: document.getElementById('epSalShare').checked,
         recipe: window._tempRecipeRows || [],
-        variants: getCleanedProductVariants()
+        variants: existingProd && Array.isArray(existingProd.variants) ? existingProd.variants : []
       };
       const idx = db.products.findIndex(x => x.id === existingId || x.sku === sku);
       if (idx !== -1) db.products[idx] = obj;
@@ -4507,6 +4503,83 @@
             .filter(o => o.label !== '')
         }))
         .filter(g => g.group !== '' && g.options.length > 0);
+    }
+
+    // ==================== OPSI A: MODAL KHUSUS KELOLA VARIAN PRODUK ====================
+    function openVariantEditorModal(prodId) {
+      const p = db.products.find(x => x.id === prodId || x.sku === prodId);
+      if (!p) return showToast('Produk tidak ditemukan.', true);
+
+      const otherWithVariants = db.products.filter(
+        x => x.id !== p.id && x.sku !== p.sku && Array.isArray(x.variants) && x.variants.length > 0
+      );
+
+      openModal(`
+        <div style="margin-bottom:10px;">
+          <h3 style="margin:0 0 4px;font-size:16px;">Kelola Varian Produk: ${esc(p.name)}</h3>
+          <div style="font-size:11.5px;color:var(--text-muted);">
+            SKU: <code>${esc(p.sku)}</code> • Kategori: <strong>${esc(p.category || '-')}</strong>
+          </div>
+        </div>
+
+        <p style="font-size:12px;color:var(--text-muted);margin:0 0 10px;">
+          Perubahan di sini hanya memperbarui data <strong>Varian / Modifier</strong> (tidak mengubah Harga Jual, HPP, Stok, atau Resep BOM).
+        </p>
+
+        ${otherWithVariants.length > 0 ? `
+          <div style="display:flex;gap:6px;align-items:center;margin-bottom:10px;background:#F8FAF9;padding:8px 10px;border-radius:12px;border:1px solid var(--border-glass);">
+            <select id="copyVariantSrcSel" class="styled-select" style="padding:6px 8px;font-size:12px;">
+              <option value="">-- Salin Varian dari Produk Lain --</option>
+              ${otherWithVariants.map(op => `<option value="${esc(op.id)}">${esc(op.name)} (${op.variants.length} grup)</option>`).join('')}
+            </select>
+            <button type="button" class="btn btn-soft btn-sm" onclick="copyVariantFromMenu()">Salin</button>
+          </div>
+        ` : ''}
+
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">
+          <button type="button" class="btn btn-soft btn-sm" onclick="addVariantPreset('DRINK')">+ Preset Minuman</button>
+          <button type="button" class="btn btn-soft btn-sm" onclick="addVariantPreset('FOOD')">+ Preset Sambal</button>
+          <button type="button" class="btn btn-dark btn-sm" onclick="addVariantGroupRow()">+ Grup Baru</button>
+          <button type="button" class="btn btn-danger btn-sm" onclick="clearAllVariantsInModal()">Kosongkan</button>
+        </div>
+
+        <div id="prodVariantEditorList" style="max-height:52vh;overflow-y:auto;padding-right:2px;margin-bottom:12px;"></div>
+
+        <div style="display:flex;gap:8px;">
+          <button type="button" class="btn btn-soft" style="flex:1;" onclick="closeModal()">Batal</button>
+          <button type="button" class="btn btn-indigo" style="flex:2;" onclick="saveVariantEditor('${esc(p.id)}')">Simpan Varian &amp; Sinkron ke POS</button>
+        </div>
+      `);
+
+      initProductVariantEditor(p.variants || []);
+    }
+
+    function copyVariantFromMenu() {
+      const srcId = document.getElementById('copyVariantSrcSel')?.value;
+      if (!srcId) return;
+      const srcProd = db.products.find(x => x.id === srcId || x.sku === srcId);
+      if (!srcProd || !Array.isArray(srcProd.variants)) return;
+      _editingProductVariants = JSON.parse(JSON.stringify(srcProd.variants));
+      renderProductVariantEditor();
+      showToast(`Varian disalin dari ${srcProd.name}`);
+    }
+
+    function clearAllVariantsInModal() {
+      if (_editingProductVariants.length === 0) return;
+      if (!confirm('Kosongkan seluruh grup varian untuk produk ini?')) return;
+      _editingProductVariants = [];
+      renderProductVariantEditor();
+    }
+
+    function saveVariantEditor(prodId) {
+      const p = db.products.find(x => x.id === prodId || x.sku === prodId);
+      if (!p) return;
+      p.variants = getCleanedProductVariants();
+      saveDB();
+      syncMasterEvent('UPSERT_PRODUCT', p);
+      closeModal();
+      renderWorkspace();
+      showToast(`Varian untuk ${p.name} disimpan (${p.variants.length} grup) & disinkronkan ke POS!`);
     }
 
   </script>
