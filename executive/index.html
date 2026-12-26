@@ -443,10 +443,10 @@
       brandSettlements: [],
       treasuryWallets: [
         { id: 'WLT-1', name: 'Kas Laci Outlet', accountType: 'Cash Outlet', initialBalance: 0, manualAdjustment: 0, note: 'Transaksi uang tunai (Cash) di kasir', updatedAt: '' },
-        { id: 'WLT-2', name: 'Dompet QRIS & Transfer', accountType: 'E-Wallet / Non-Tunai Kasir', initialBalance: 0, manualAdjustment: 0, note: 'Transaksi non-tunai di kasir (QRIS, Transfer, Debit)', updatedAt: '' },
-        { id: 'WLT-3', name: 'Rekening Online', accountType: 'Online Food Settlement', initialBalance: 0, manualAdjustment: 0, note: 'Transaksi GoFood, GrabFood, ShopeeFood & potongan aplikasi online', updatedAt: '' },
-        { id: 'WLT-4', name: 'Rekening Operasional Bank', accountType: 'Bank Account', initialBalance: 0, manualAdjustment: 0, note: 'Rekening BCA/Mandiri operasional & transfer', updatedAt: '' },
-        { id: 'WLT-5', name: 'Brankas / Modal Utama', accountType: 'Vault / Capital', initialBalance: 0, manualAdjustment: 0, note: 'Dana cadangan & modal disetor', updatedAt: '' }
+        { id: 'WLT-2', name: 'Rekening Operasional Bank', accountType: 'Bank Account', initialBalance: 0, manualAdjustment: 0, note: 'Rekening BCA/Mandiri operasional & transfer', updatedAt: '' },
+        { id: 'WLT-3', name: 'Dompet QRIS & Transfer', accountType: 'E-Wallet / Non-Tunai Kasir', initialBalance: 0, manualAdjustment: 0, note: 'Transaksi non-tunai di kasir (QRIS, Transfer, Debit)', updatedAt: '' },
+        { id: 'WLT-4', name: 'Brankas / Modal Utama', accountType: 'Vault / Capital', initialBalance: 0, manualAdjustment: 0, note: 'Dana cadangan & modal disetor', updatedAt: '' },
+        { id: 'WLT-5', name: 'Rekening Online', accountType: 'Online Food Settlement', initialBalance: 0, manualAdjustment: 0, note: 'Transaksi GoFood, GrabFood, ShopeeFood & potongan aplikasi online', updatedAt: '' }
       ],
       debtReceivables: [],
       fixedAssets: [],
@@ -617,10 +617,10 @@
     function getDefaultTreasuryWallets() {
       return [
         { id: 'WLT-1', name: 'Kas Laci Outlet', accountType: 'Cash Outlet', initialBalance: 0, manualAdjustment: 0, note: 'Transaksi uang tunai (Cash) di kasir', updatedAt: '' },
-        { id: 'WLT-2', name: 'Dompet QRIS & Transfer', accountType: 'E-Wallet / Non-Tunai Kasir', initialBalance: 0, manualAdjustment: 0, note: 'Transaksi non-tunai di kasir (QRIS, Transfer, Debit)', updatedAt: '' },
-        { id: 'WLT-3', name: 'Rekening Online', accountType: 'Online Food Settlement', initialBalance: 0, manualAdjustment: 0, note: 'Transaksi GoFood, GrabFood, ShopeeFood & potongan aplikasi online', updatedAt: '' },
-        { id: 'WLT-4', name: 'Rekening Operasional Bank', accountType: 'Bank Account', initialBalance: 0, manualAdjustment: 0, note: 'Rekening BCA/Mandiri operasional & transfer', updatedAt: '' },
-        { id: 'WLT-5', name: 'Brankas / Modal Utama', accountType: 'Vault / Capital', initialBalance: 0, manualAdjustment: 0, note: 'Dana cadangan & modal disetor', updatedAt: '' }
+        { id: 'WLT-2', name: 'Rekening Operasional Bank', accountType: 'Bank Account', initialBalance: 0, manualAdjustment: 0, note: 'Rekening BCA/Mandiri operasional & transfer', updatedAt: '' },
+        { id: 'WLT-3', name: 'Dompet QRIS & Transfer', accountType: 'E-Wallet / Non-Tunai Kasir', initialBalance: 0, manualAdjustment: 0, note: 'Transaksi non-tunai di kasir (QRIS, Transfer, Debit)', updatedAt: '' },
+        { id: 'WLT-4', name: 'Brankas / Modal Utama', accountType: 'Vault / Capital', initialBalance: 0, manualAdjustment: 0, note: 'Dana cadangan & modal disetor', updatedAt: '' },
+        { id: 'WLT-5', name: 'Rekening Online', accountType: 'Online Food Settlement', initialBalance: 0, manualAdjustment: 0, note: 'Transaksi GoFood, GrabFood, ShopeeFood & potongan aplikasi online', updatedAt: '' }
       ];
     }
 
@@ -956,8 +956,9 @@
           const explicitW = String(t.wallet || '').trim().toLowerCase();
           const pm = String(t.paymentMethod || '').toLowerCase();
           const amt = Number(t.total) || 0;
-          const isOnlineTrx = /gofood|grabfood|shopeefood|online/i.test(pm);
-          const isNonCashKasir = isNonCashPaymentMethod(pm) && !isOnlineTrx;
+          const isEwalletKasir = /shopeepay|gopay|ovo|dana|linkaja/i.test(pm);
+          const isOnlineTrx = !isEwalletKasir && /gofood|grabfood|grab|shopeefood|shopee|online/i.test(pm);
+          const isNonCashKasir = (isEwalletKasir || isNonCashPaymentMethod(pm)) && !isOnlineTrx;
 
           if (explicitW && explicitW === wNameLower) {
             posIn += amt;
@@ -2792,7 +2793,7 @@
           <div style="display:flex;justify-content:space-between;align-items:flex-start;flex-wrap:wrap;gap:12px;margin-bottom:16px;">
             <div>
               <h3 style="margin:0;font-size:16px;">Multi-Rekening &amp; Dompet Kas (Treasury)</h3>
-              <div style="font-size:12px;color:var(--text-muted);">Pemisahan saldo realtime Kas Laci Outlet (Tunai), Rekening Operasional Bank (Direct Non-Tunai), Sub-Ledger Monitor QRIS/Online Food, dan Brankas Utama.</div>
+              <div style="font-size:12px;color:var(--text-muted);">Skema 5 Wallets terpisah realtime: Kas Laci Outlet (Tunai), Rekening Operasional Bank, Dompet QRIS &amp; Transfer, Brankas / Modal Utama, dan Rekening Online (GoFood/GrabFood/ShopeeFood).</div>
             </div>
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
               <button type="button" class="btn ${isInitDone ? 'btn-soft' : 'btn-yellow'} btn-sm" onclick="openInitialCapitalModal()">${isInitDone ? '✎ Modal / Saldo Awal' : '⚡ Setup Modal & Saldo Awal'}</button>
@@ -2920,7 +2921,9 @@
           <select id="wltTypeInp" class="styled-select">
             <option value="Cash Outlet" ${existing && existing.accountType === 'Cash Outlet' ? 'selected' : ''}>Cash Outlet (Tunai Laci)</option>
             <option value="Bank Account" ${!existing || existing.accountType === 'Bank Account' || existing.accountType === 'Bank Utama' ? 'selected' : ''}>Bank Account (Rekening Bank)</option>
-            <option value="E-Wallet / Settlement" ${existing && (existing.accountType === 'E-Wallet / Settlement' || existing.accountType === 'E-Wallet / Aggregator') ? 'selected' : ''}>E-Wallet / QRIS / Online Food</option>
+            <option value="E-Wallet / Non-Tunai Kasir" ${existing && existing.accountType === 'E-Wallet / Non-Tunai Kasir' ? 'selected' : ''}>E-Wallet / Non-Tunai Kasir (QRIS &amp; Transfer)</option>
+            <option value="Online Food Settlement" ${existing && existing.accountType === 'Online Food Settlement' ? 'selected' : ''}>Online Food Settlement (GoFood / GrabFood / ShopeeFood)</option>
+            <option value="E-Wallet / Settlement" ${existing && (existing.accountType === 'E-Wallet / Settlement' || existing.accountType === 'E-Wallet / Aggregator') ? 'selected' : ''}>E-Wallet / Settlement (Lainnya)</option>
             <option value="Vault / Capital" ${existing && (existing.accountType === 'Vault / Capital' || existing.accountType === 'Brankas Utama') ? 'selected' : ''}>Vault / Brankas Modal</option>
           </select>
         </div>
@@ -3107,7 +3110,7 @@
                   <tr>
                     <td>${esc(c.date)} ${esc(c.time)}</td>
                     <td><strong>${esc(c.category)}</strong></td>
-                    <td>${esc(c.wallet || 'Kas Laci Outlet')}</td>
+                    <td>${esc(c.wallet || '-')}</td>
                     <td>${esc(c.note)}</td>
                     <td style="font-weight:900;color:${c.type === 'IN' ? '#065F46' : '#BE185D'};">${c.type === 'IN' ? '+' : '-'}${formatRp(c.amount)}</td>
                     <td><strong>${formatRp(c.runBal)}</strong></td>
@@ -3131,7 +3134,7 @@
           </div>
           <div>
             <label class="field-label">Rekening / Dompet</label>
-            <select id="flWallet" class="styled-select">${computeTreasuryBalances().filter(w => !w.isMonitorOnly).map(w => `<option value="${esc(w.name)}">${esc(w.name)}</option>`).join('')}</select>
+            <select id="flWallet" class="styled-select">${computeTreasuryBalances().filter(w => !w.isMonitorOnly).map(w => `<option value="${esc(w.name)}" ${w.name === 'Rekening Online' ? 'selected' : ''}>${esc(w.name)}</option>`).join('')}</select>
           </div>
         </div>
         <div style="margin-bottom:8px;">
@@ -4092,7 +4095,7 @@
           <!-- INTEGRASI CLOUD & GO-LIVE CONTROL -->
           <div class="bento-card" style="margin-bottom:0;">
             <h3 style="margin:0 0 8px;font-size:16px;">System Control &amp; Integrasi Google Sheets</h3>
-            <p style="font-size:12px;color:var(--text-muted);margin-top:0;">Satu URL Web App Apps Script v3.7 menghubungkan POS System dan Jiwara Executive Suites ke Master Spreadsheet Anda.</p>
+            <p style="font-size:12px;color:var(--text-muted);margin-top:0;">Satu URL Web App Apps Script v3.9.2 menghubungkan POS System dan Jiwara Executive Suites ke Master Spreadsheet Anda.</p>
             <div style="margin-bottom:10px;">
               <label class="field-label">URL Web App Google Apps Script</label>
               <input id="sysWebhookUrl" type="url" class="styled-input" value="${esc(db.settings.webhookUrl)}" placeholder="https://script.google.com/macros/s/.../exec" />
@@ -4304,7 +4307,7 @@
           if (Array.isArray(json.brands) && json.brands.length > 0) db.brands = json.brands;
           if (json.brandConfig) db.brandConfig = json.brandConfig;
           if (json.budgetEnvelopes) db.budgetEnvelopes = { ...db.budgetEnvelopes, ...json.budgetEnvelopes };
-          if (json.manualPeriodSalary !== null && json.manualPeriodSalary !== undefined) db.manualPeriodSalary = json.manualPeriodSalary;
+          if (json.manualPeriodSalary !== undefined) db.manualPeriodSalary = json.manualPeriodSalary;
           if (Array.isArray(json.products) && json.products.length > 0) db.products = json.products;
           if (Array.isArray(json.categories) && json.categories.length > 0) db.categories = json.categories;
           if (Array.isArray(json.inventory)) db.inventory = json.inventory;
