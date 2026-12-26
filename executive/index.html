@@ -282,10 +282,28 @@
     }
     .var-editor-opt {
       display: grid;
-      grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) auto;
+      grid-template-columns: minmax(0, 1.5fr) minmax(0, 0.9fr) auto auto;
       gap: 6px;
       align-items: center;
+    }
+    .var-opt-card {
+      background: #F8FAF9;
+      border: 1px solid var(--border-glass);
+      border-radius: 10px;
+      padding: 6px 8px;
       margin-bottom: 6px;
+    }
+    .var-recipe-wrap {
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px dashed rgba(11, 46, 35, 0.14);
+    }
+    .var-recipe-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1.6fr) minmax(0, 0.7fr) auto auto;
+      gap: 5px;
+      align-items: center;
+      margin-bottom: 4px;
     }
 
   </style>
@@ -4474,9 +4492,13 @@
       const box = document.getElementById('prodVariantEditorList');
       if (!box) return;
       if (_editingProductVariants.length === 0) {
-        box.innerHTML = `<div style="font-size:11.5px;color:var(--text-muted);padding:8px 0;">Belum ada varian khusus. (POS akan memakai fallback otomatis berdasarkan nama/kategori produk).</div>`;
+        box.innerHTML = `<div style="font-size:11.5px;color:var(--text-muted);padding:8px 0;">Belum ada varian khusus. Produk ini akan langsung masuk ke keranjang POS tanpa popup varian.</div>`;
         return;
       }
+
+      const invList = [...(db.inventory || [])].sort((a, b) => String(a.name || '').localeCompare(String(b.name || '')));
+      const invByCode = {};
+      invList.forEach(i => { if (i && i.code) invByCode[i.code] = i; });
 
       box.innerHTML = _editingProductVariants.map((g, gIdx) => `
         <div class="var-editor-group">
@@ -4493,19 +4515,50 @@
             <button type="button" class="btn btn-danger btn-sm" onclick="removeVariantGroupRow(${gIdx})">Hapus Grup</button>
           </div>
 
-          ${(g.options || []).map((opt, oIdx) => `
-            <div class="var-editor-opt">
-              <input type="text" class="styled-input" style="padding:6px 9px;font-size:12px;"
-                placeholder="Label opsi (mis: Besar (Lrg))"
-                value="${esc(opt.label || '')}"
-                oninput="_editingProductVariants[${gIdx}].options[${oIdx}].label=this.value" />
-              <input type="number" min="0" class="styled-input" style="padding:6px 9px;font-size:12px;"
-                placeholder="+Harga (Rp)"
-                value="${Number(opt.priceAdd) || 0}"
-                oninput="_editingProductVariants[${gIdx}].options[${oIdx}].priceAdd=Math.max(0,Number(this.value)||0)" />
-              <button type="button" class="btn btn-danger btn-sm" onclick="removeVariantOptionRow(${gIdx}, ${oIdx})">×</button>
-            </div>
-          `).join('')}
+          ${(g.options || []).map((opt, oIdx) => {
+            const recipeAdds = Array.isArray(opt.recipeAdd) ? opt.recipeAdd : [];
+            return `
+              <div class="var-opt-card">
+                <div class="var-editor-opt">
+                  <input type="text" class="styled-input" style="padding:6px 9px;font-size:12px;"
+                    placeholder="Label opsi (mis: Besar (Lrg))"
+                    value="${esc(opt.label || '')}"
+                    oninput="_editingProductVariants[${gIdx}].options[${oIdx}].label=this.value" />
+                  <input type="number" min="0" class="styled-input" style="padding:6px 9px;font-size:12px;"
+                    placeholder="+Harga (Rp)"
+                    value="${Number(opt.priceAdd) || 0}"
+                    oninput="_editingProductVariants[${gIdx}].options[${oIdx}].priceAdd=Math.max(0,Number(this.value)||0)" />
+                  <button type="button" class="btn btn-soft btn-sm" title="Tambah/Kurangi Bahan Baku" onclick="addVariantOptionRecipeRow(${gIdx}, ${oIdx})">+ Resep</button>
+                  <button type="button" class="btn btn-danger btn-sm" onclick="removeVariantOptionRow(${gIdx}, ${oIdx})">×</button>
+                </div>
+
+                ${recipeAdds.length > 0 ? `
+                  <div class="var-recipe-wrap">
+                    <div style="font-size:10px;font-weight:800;color:var(--text-muted);margin-bottom:4px;">PENYESUAIAN BAHAN BAKU (Gunakan minus - untuk mengurangi, mis: -15)</div>
+                    ${recipeAdds.map((r, rIdx) => {
+                      const matchedInv = invByCode[r.code];
+                      const unitLabel = matchedInv ? matchedInv.unit : '';
+                      return `
+                        <div class="var-recipe-row">
+                          <select class="styled-select" style="padding:5px 7px;font-size:11.5px;"
+                            onchange="onVariantRecipeInvChange(${gIdx}, ${oIdx}, ${rIdx}, this.value)">
+                            <option value="">-- Pilih Bahan --</option>
+                            ${invList.map(inv => `<option value="${esc(inv.code)}" ${r.code === inv.code ? 'selected' : ''}>${esc(inv.name)} (${esc(inv.unit || '-')})</option>`).join('')}
+                          </select>
+                          <input type="number" step="any" class="styled-input" style="padding:5px 7px;font-size:11.5px;"
+                            placeholder="±Qty"
+                            value="${r.qty !== undefined && r.qty !== null ? r.qty : 0}"
+                            oninput="_editingProductVariants[${gIdx}].options[${oIdx}].recipeAdd[${rIdx}].qty=Number(this.value)||0" />
+                          <span style="font-size:10.5px;font-weight:700;color:var(--text-muted);min-width:28px;">${esc(unitLabel)}</span>
+                          <button type="button" class="btn btn-danger btn-sm" style="padding:3px 7px;font-size:11px;" onclick="removeVariantOptionRecipeRow(${gIdx}, ${oIdx}, ${rIdx})">×</button>
+                        </div>
+                      `;
+                    }).join('')}
+                  </div>
+                ` : ''}
+              </div>
+            `;
+          }).join('')}
 
           <button type="button" class="btn btn-soft btn-sm" style="margin-top:4px;" onclick="addVariantOptionRow(${gIdx})">+ Tambah Opsi</button>
         </div>
@@ -4516,7 +4569,7 @@
       _editingProductVariants.push({
         group: '',
         required: true,
-        options: [{ label: '', priceAdd: 0 }]
+        options: [{ label: '', priceAdd: 0, recipeAdd: [] }]
       });
       renderProductVariantEditor();
     }
@@ -4531,13 +4584,42 @@
       if (!Array.isArray(_editingProductVariants[gIdx].options)) {
         _editingProductVariants[gIdx].options = [];
       }
-      _editingProductVariants[gIdx].options.push({ label: '', priceAdd: 0 });
+      _editingProductVariants[gIdx].options.push({ label: '', priceAdd: 0, recipeAdd: [] });
       renderProductVariantEditor();
     }
 
     function removeVariantOptionRow(gIdx, oIdx) {
       if (!_editingProductVariants[gIdx] || !_editingProductVariants[gIdx].options) return;
       _editingProductVariants[gIdx].options.splice(oIdx, 1);
+      renderProductVariantEditor();
+    }
+
+    function addVariantOptionRecipeRow(gIdx, oIdx) {
+      const opt = _editingProductVariants[gIdx]?.options?.[oIdx];
+      if (!opt) return;
+      if (!Array.isArray(opt.recipeAdd)) opt.recipeAdd = [];
+      const firstInv = (db.inventory || [])[0];
+      opt.recipeAdd.push({
+        code: firstInv ? firstInv.code : '',
+        name: firstInv ? firstInv.name : '',
+        qty: 0
+      });
+      renderProductVariantEditor();
+    }
+
+    function removeVariantOptionRecipeRow(gIdx, oIdx, rIdx) {
+      const opt = _editingProductVariants[gIdx]?.options?.[oIdx];
+      if (!opt || !Array.isArray(opt.recipeAdd)) return;
+      opt.recipeAdd.splice(rIdx, 1);
+      renderProductVariantEditor();
+    }
+
+    function onVariantRecipeInvChange(gIdx, oIdx, rIdx, code) {
+      const row = _editingProductVariants[gIdx]?.options?.[oIdx]?.recipeAdd?.[rIdx];
+      if (!row) return;
+      const inv = (db.inventory || []).find(i => i.code === code);
+      row.code = code;
+      row.name = inv ? inv.name : '';
       renderProductVariantEditor();
     }
 
@@ -4548,19 +4630,19 @@
             group: 'Level Gula',
             required: true,
             options: [
-              { label: 'No Sugar', priceAdd: 0 },
-              { label: 'Less Sugar', priceAdd: 0 },
-              { label: 'Normal', priceAdd: 0 },
-              { label: 'Sweet', priceAdd: 0 }
+              { label: 'No Sugar', priceAdd: 0, recipeAdd: [] },
+              { label: 'Less Sugar', priceAdd: 0, recipeAdd: [] },
+              { label: 'Normal', priceAdd: 0, recipeAdd: [] },
+              { label: 'Sweet', priceAdd: 0, recipeAdd: [] }
             ]
           },
           {
             group: 'Ukuran',
             required: true,
             options: [
-              { label: 'Kecil (Reg)', priceAdd: 0 },
-              { label: 'Sedang (Med)', priceAdd: 3000 },
-              { label: 'Besar (Lrg)', priceAdd: 6000 }
+              { label: 'Kecil (Reg)', priceAdd: 0, recipeAdd: [] },
+              { label: 'Sedang (Med)', priceAdd: 3000, recipeAdd: [] },
+              { label: 'Besar (Lrg)', priceAdd: 6000, recipeAdd: [] }
             ]
           }
         );
@@ -4569,10 +4651,10 @@
           group: 'Jenis Sambal',
           required: true,
           options: [
-            { label: 'Tidak Pedas', priceAdd: 0 },
-            { label: 'Sambal Bawang', priceAdd: 0 },
-            { label: 'Sambal Matah', priceAdd: 3000 },
-            { label: 'Chili Oil', priceAdd: 2000 }
+            { label: 'Tidak Pedas', priceAdd: 0, recipeAdd: [] },
+            { label: 'Sambal Bawang', priceAdd: 0, recipeAdd: [] },
+            { label: 'Sambal Matah', priceAdd: 3000, recipeAdd: [] },
+            { label: 'Chili Oil', priceAdd: 2000, recipeAdd: [] }
           ]
         });
       }
@@ -4585,10 +4667,24 @@
           group: String(g.group || '').trim(),
           required: Boolean(g.required),
           options: (g.options || [])
-            .map(o => ({
-              label: String(o.label || '').trim(),
-              priceAdd: Math.max(0, Number(o.priceAdd) || 0)
-            }))
+            .map(o => {
+              const cleaned = {
+                label: String(o.label || '').trim(),
+                priceAdd: Math.max(0, Number(o.priceAdd) || 0)
+              };
+              const rAdd = (Array.isArray(o.recipeAdd) ? o.recipeAdd : [])
+                .map(r => {
+                  const inv = (db.inventory || []).find(i => i.code === r.code);
+                  return {
+                    code: String(r.code || '').trim(),
+                    name: String(r.name || (inv ? inv.name : '')).trim(),
+                    qty: Number(r.qty) || 0
+                  };
+                })
+                .filter(r => r.code !== '' && r.qty !== 0);
+              if (rAdd.length > 0) cleaned.recipeAdd = rAdd;
+              return cleaned;
+            })
             .filter(o => o.label !== '')
         }))
         .filter(g => g.group !== '' && g.options.length > 0);
