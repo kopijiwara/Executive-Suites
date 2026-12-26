@@ -1,4 +1,4 @@
-const CACHE_NAME = 'kopi-jiwara-ecosystem-v27'; // Naikkan angka versi setiap rilis baru
+const CACHE_NAME = 'kopi-jiwara-ecosystem-v28'; // Naikkan angka versi setiap rilis baru
 const PRECACHE_ASSETS = [
   './',
   './index.html',
@@ -17,20 +17,28 @@ const PRECACHE_ASSETS = [
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then((cache) => cache.addAll(PRECACHE_ASSETS))
+      .then((cache) =>
+        Promise.allSettled(
+          PRECACHE_ASSETS.map((asset) =>
+            cache.add(new Request(asset, { cache: 'reload' }))
+          )
+        )
+      )
       .then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(
-        keys
-          .filter((key) => key !== CACHE_NAME)
-          .map((key) => caches.delete(key))
+    caches.keys()
+      .then((keys) =>
+        Promise.all(
+          keys
+            .filter((key) => key !== CACHE_NAME)
+            .map((key) => caches.delete(key))
+        )
       )
-    ).then(() => self.clients.claim())
+      .then(() => self.clients.claim())
   );
 });
 
@@ -39,6 +47,7 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
 
   const url = new URL(req.url);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
 
   // 1. Selalu lewati cache untuk API Google Apps Script agar sinkronisasi 2 arah real-time
   if (
@@ -63,7 +72,9 @@ self.addEventListener('fetch', (event) => {
           }
           return networkResponse;
         })
-        .catch(() => caches.match(req))
+        .catch(() =>
+          caches.match(req).then((cached) => cached || caches.match(req, { ignoreSearch: true }))
+        )
     );
     return;
   }
